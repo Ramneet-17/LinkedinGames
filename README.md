@@ -1,8 +1,14 @@
 # Puzzle Desk — LinkedIn Games Solvers
 
-Standalone Python 3 algorithmic solvers and a local **FastAPI** web dashboard for [LinkedIn daily games](https://www.linkedin.com/games).
+![Release](https://img.shields.io/badge/release-v1.0.0-101828)
+![Live Site](https://img.shields.io/badge/demo-GitHub%20Pages-0b8a5b)
+![Python](https://img.shields.io/badge/python-3.9%2B-0066ff)
 
-Every solver runs independently with its own `verify_solution()` check, unit tests, and CLI. The web dashboard fetches public daily boards inside a throwaway incognito session (**no credentials, no cookies, no disk persistence**) and displays interactive, step-by-step solutions with light and dark themes.
+**Live Demo:** [ramneet-17.github.io/LinkedinGames](https://ramneet-17.github.io/LinkedinGames/) — updated daily via GitHub Actions with a **1-year (365-day) history** and themed calendar picker.
+
+Standalone Python 3 algorithmic solvers and a web dashboard for [LinkedIn daily games](https://www.linkedin.com/games).
+
+Every solver runs independently with its own `verify_solution()` check, unit tests, and CLI. The web app runs both **statically on GitHub Pages** (browsing daily snapshots committed by GitHub Actions) and **locally with FastAPI** (on-demand incognito live fetches, RAM-only cache, and macOS Vision OCR).
 
 > **Disclaimer:** Unofficial personal project, not affiliated with or endorsed by LinkedIn. Public game pages are fetched anonymously without credentials or anti-bot bypasses; if LinkedIn changes its DOM or challenges a request, paste the board or drop a screenshot instead.
 
@@ -50,17 +56,23 @@ LinkedinGames/
 │   ├── server.py              # FastAPI app, routes, middleware & RAM-only cache
 │   ├── solver_bridge.py       # In-memory bridge & logical hint step builders
 │   ├── fetchers.py            # Incognito Chrome DOM/CDP fetchers & parsers
+│   ├── build_snapshot.py      # Builds compact minified daily JSON + index.json
+│   ├── prune_history.py       # Prunes snapshots older than N days (default: 365)
 │   ├── ocr.py                 # Local Vision OCR + Pillow preprocessing
 │   ├── ocr_vision.swift       # Native macOS Vision helper
 │   ├── fixtures/              # LinkedIn DOM/SDUI contract fixtures (7 games)
 │   ├── test_dom_contracts.py  # Selector & payload contract tests
-│   ├── test_server.py         # FastAPI TestClient & privacy tests
+│   ├── test_server.py         # FastAPI TestClient, snapshot & privacy tests
 │   └── static/
 │       ├── index.html
 │       ├── styles.css
-│       ├── app.js             # Core UI controller
+│       ├── app.js             # Core UI controller (live FastAPI + static Pages modes)
 │       ├── shared.js          # Shared SVG icons, DOM helper & step controller
+│       ├── calendar.js        # Themed light/dark calendar date picker
 │       └── renderers/         # One ES module per game
+├── .github/workflows/
+│   ├── daily-pages.yml        # Daily incognito fetch → snapshots branch → Pages deploy
+│   └── prune-history.yml      # Daily cleanup keeping 365 days on snapshots branch
 ├── requirements.txt
 ├── .gitignore
 └── README.md
@@ -123,16 +135,20 @@ for dir in queens zip mini-sudoku patches wend sumbreak tango web; do
 done
 ```
 
-## GitHub Actions & Static Pages (7-Day History)
+## GitHub Actions & Static Pages (1-Year History)
 
-Two GitHub Actions keep the static site compact and up to date:
+Two GitHub Actions keep the live site ([ramneet-17.github.io/LinkedinGames](https://ramneet-17.github.io/LinkedinGames/)) compact and up to date **without committing bot data to `main`**:
 
-1. **Daily fetch & publish (`.github/workflows/daily-pages.yml`):** Runs `web/build_snapshot.py` in headless incognito Chrome, writes a minified daily file at `web/static/data/history/YYYY-MM-DD.json`, refreshes `web/static/data/index.json` (shared game metadata stored once), commits the compact data back to the repo, and deploys `web/static/` to **GitHub Pages**.
-2. **Weekly retention cleanup (`.github/workflows/prune-history.yml`):** Runs `web/prune_history.py --days 7` daily after the fetch, deletes any snapshot older than 7 days, updates `index.json`, commits the cleanup, and redeploys GitHub Pages.
+1. **Daily fetch & publish (`.github/workflows/daily-pages.yml`, `01:15 UTC` daily):** Checks out `main` (code) and the dedicated orphan **`snapshots`** branch (data), installs `wamerican` if needed for Wend, runs `web/build_snapshot.py` in headless incognito Chrome, writes minified `history/YYYY-MM-DD.json` (~27 KB raw / ~3.9 KB gzipped per day), refreshes `index.json`, pushes **only to `snapshots`**, and deploys `web/static/` + staged snapshot data to **GitHub Pages**.
+2. **Retention cleanup (`.github/workflows/prune-history.yml`, `02:30 UTC` daily):** Runs `web/prune_history.py --days 365` on `snapshots`, deletes any snapshot older than 1 year (365 days), refreshes `index.json`, and redeploys Pages when anything is removed.
 
-When opened without the FastAPI backend (such as on GitHub Pages), `web/static/app.js` automatically switches to **Static Snapshot mode**, rendering all solved boards and step-by-step logical flows with a **date selector** for browsing the last 7 days while hiding server-only controls (`Clear cache`, `Re-fetch`, `Input & OCR`).
+When opened without the FastAPI backend (such as on GitHub Pages), `web/static/app.js` automatically switches to **Static Snapshot mode**, rendering all solved boards and step-by-step logical flows with a themed **calendar date picker** (`web/static/calendar.js`) while hiding server-only controls (`Clear cache`, `Re-fetch`, `Input & OCR`).
 
-> **Note:** GitHub Pages is free on **public** repositories (private-repo Pages requires GitHub Pro, Team, or Student Developer Pack). Also, LinkedIn occasionally challenges automated requests from datacenter/CI IPs — any blocked game is recorded honestly as unavailable instead of failing the workflow.
+### Branch Protection
+- `main` is protected by a **PR-only Repository Ruleset** (no direct pushes, 1 approving review required, no force-push, no deletion; only repository admin can bypass PR review).
+- Automated daily snapshots live strictly on the orphan `snapshots` branch (`index.json` + `history/YYYY-MM-DD.json`), keeping `main` clean.
+
+> **Note:** GitHub Pages is free on **public** repositories. Also, LinkedIn occasionally challenges automated requests from datacenter/CI IPs — any blocked game is recorded honestly as unavailable instead of failing the workflow.
 
 To test the static history build locally:
 

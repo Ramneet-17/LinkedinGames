@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Delete static puzzle snapshots older than N days (default: 7) and refresh index.json."""
+"""Delete static puzzle snapshots older than N days (default: 365) and refresh index.json."""
 
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ from build_snapshot import DEFAULT_DATA_DIR, _is_iso_date, refresh_index  # noqa
 def prune_history(
     data_dir: Path,
     *,
-    keep_days: int = 7,
+    keep_days: int = 365,
     today: Optional[date] = None,
 ) -> List[str]:
     """Remove history/YYYY-MM-DD.json files older than keep_days (inclusive of today).
@@ -60,8 +60,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument(
         "--days",
         type=int,
-        default=7,
-        help="Number of days of history to keep (inclusive of today, default: 7).",
+        default=365,
+        help="Number of days of history to keep (inclusive of today, default: 365).",
     )
     args = parser.parse_args(argv)
 

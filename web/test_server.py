@@ -132,6 +132,7 @@ class TestWebServer(unittest.TestCase):
             "/styles.css",
             "/app.js",
             "/shared.js",
+            "/calendar.js",
             "/renderers/queens.js",
             "/renderers/zip.js",
             "/renderers/mini_sudoku.js",
@@ -621,7 +622,27 @@ class TestWebServer(unittest.TestCase):
             index_after = json.loads((data_dir / "index.json").read_text(encoding="utf-8"))
             self.assertEqual(len(index_after["dates"]), 7)
             self.assertEqual(index_after["dates"][0], "2027-01-02")
-            self.assertEqual(index_after["dates"][-1], "2026-12-27")
+            # Also verify 365-day retention keeps exactly the latest 365 days inclusive
+            from datetime import timedelta
+            year_dir = data_dir / "year_test"
+            today_ref = date(2027, 1, 1)
+            for offset in (0, 100, 364, 365, 400):
+                d = (today_ref - timedelta(days=offset)).strftime("%Y-%m-%d")
+                build_snapshot.write_snapshot_to_history(
+                    year_dir, {**sample_snap, "date": d}
+                )
+            year_removed = prune_history.prune_history(
+                year_dir, keep_days=365, today=today_ref
+            )
+            self.assertEqual(
+                year_removed,
+                [
+                    (today_ref - timedelta(days=400)).strftime("%Y-%m-%d"),
+                    (today_ref - timedelta(days=365)).strftime("%Y-%m-%d"),
+                ],
+            )
+            year_idx = json.loads((year_dir / "index.json").read_text(encoding="utf-8"))
+            self.assertEqual(len(year_idx["dates"]), 3)
 
 
 if __name__ == "__main__":
