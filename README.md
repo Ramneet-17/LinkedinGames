@@ -36,7 +36,7 @@ Every solver runs independently with its own `verify_solution()` check, unit tes
 - **RAM-only session cache:** Solved puzzles live strictly in server process memory (live byte size shown in the header). Normal page refreshes keep them; **Clear cache**, hard refresh (`⌘⇧R` / `Ctrl+Shift+R`), or restarting the server flushes them completely.
 - **Incognito live fetch:** Classic views (**Queens**, **Zip**, **Mini Sudoku**, **Tango**) load via headless incognito Chrome with a throwaway `--user-data-dir`; newer SDUI views (**Patches**, **Wend**, **Sumbreak**) read the rendered guest board via local CDP.
 - **Verified answers:** Every solve independently verifies constraints and checks uniqueness where applicable.
-- **Modular frontend:** Vite bundles native TypeScript profile entries and shared ES modules (`frontend/shared.js` + `frontend/renderers/*.js`) with full-width desktop layout, crisp dark/light contrast, keyboard navigation (`[`, `]`, `Esc`, `←`, `→`, `Space`), and one-click answer copy.
+- **Modular frontend:** Vite bundles native TypeScript profile entries and shared ES modules (`frontend/src/shared.ts` + `frontend/renderers/*.js`) with full-width desktop layout, crisp dark/light contrast, keyboard navigation (`[`, `]`, `Esc`, `←`, `→`, `Space`), and one-click answer copy.
 
 ---
 
@@ -131,7 +131,7 @@ npm run build:local
 npm run preview
 ```
 
-Open http://127.0.0.1:4173 to preview `dist/local/`. The build runs `npm run typecheck` first. Strict TypeScript checks cover the Vite configuration, all application modules, both profiles and the seven renderers. The entry points live in `src/profiles/{local,static}/main.ts`. Shared JavaScript modules still use `checkJs`.
+Open http://127.0.0.1:4173 to preview `dist/local/`. The build runs `npm run typecheck` first. Strict TypeScript checks cover the Vite configuration, all application modules, both profiles and the seven renderers. The entry points live in `src/profiles/{local,static}/main.ts`. The controller and renderers still use `checkJs`.
 
 Vite builds each profile into its own directory. FastAPI serves the compiled HTML and hashed assets in `dist/local/`. The static build excludes editor controls and the local entry before bundling. Use the static CLI below to include snapshot data in `dist/pages/`. Publish only that directory.
 

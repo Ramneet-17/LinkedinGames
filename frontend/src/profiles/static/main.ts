@@ -1,7 +1,7 @@
 import type { Snapshot, SnapshotIndex } from "../../types/snapshot";
 import type { Game, Solution } from "../../types/app";
-import { el } from "../../../shared.js";
-import { createHistoryCalendar } from "../../../calendar.js";
+import { el } from "../../shared";
+import { createHistoryCalendar } from "../../components/calendar";
 import {
   init, state, openStage, showNotice, hydrateEntries, playableGames,
   updateProgress, renderGamesGrid, renderStageTabs,

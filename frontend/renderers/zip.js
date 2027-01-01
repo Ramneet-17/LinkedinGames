@@ -1,5 +1,5 @@
 // @ts-check
-import { el } from "../shared.js";
+import { el } from "../src/shared";
 
 /**
  * @param {HTMLElement} container

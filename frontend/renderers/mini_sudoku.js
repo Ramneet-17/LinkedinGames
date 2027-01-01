@@ -1,5 +1,5 @@
 // @ts-check
-import { cellAt, requiredAt, createStepController, el } from "../shared.js";
+import { cellAt, requiredAt, createStepController, el } from "../src/shared";
 
 /**
  * @param {HTMLElement} container

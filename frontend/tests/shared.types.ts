@@ -1,5 +1,5 @@
-// Compile-only checks for consumers of the browser-native shared module.
-import { createStepController, el } from "../shared.js";
+// Compile-only checks for consumers of the shared module.
+import { createStepController, el } from "../src/shared";
 import type { RendererContext } from "../src/types/ui";
 
 declare const context: RendererContext;

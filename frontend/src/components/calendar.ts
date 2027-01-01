@@ -2,7 +2,7 @@
  * Zero persistence, zero external dependencies, matches light & dark CSS tokens.
  */
 
-import { el } from "./shared.js";
+import { el } from "../shared";
 
 const MONTHS = [
   "January", "February", "March", "April", "May", "June",
@@ -15,44 +15,33 @@ const CHEVRON_LEFT_SVG = `<svg viewBox="0 0 24 24" width="14" height="14" fill="
 const CHEVRON_RIGHT_SVG = `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18l6-6-6-6"/></svg>`;
 const CARET_DOWN_SVG = `<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>`;
 
-/** @param {number} n */
-function pad2(n) {
+function pad2(n: number) {
   return String(n).padStart(2, "0");
 }
 
-/**
- * @param {number} year
- * @param {number} monthIndex
- * @param {number} day
- */
-function toIsoDate(year, monthIndex, day) {
+function toIsoDate(year: number, monthIndex: number, day: number) {
   return `${year}-${pad2(monthIndex + 1)}-${pad2(day)}`;
 }
 
-/** @param {string|null|undefined} iso */
-function parseIsoDate(iso) {
+function parseIsoDate(iso: string | null | undefined) {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || "");
   if (!m) return null;
   return { year: Number(m[1]), month: Number(m[2]) - 1, day: Number(m[3]) };
 }
 
-/** @param {string} iso */
-function formatShortDate(iso) {
+function formatShortDate(iso: string) {
   const p = parseIsoDate(iso);
   if (!p) return iso || "Select date";
   return `${MONTHS[p.month]?.slice(0, 3)} ${p.day}, ${p.year}`;
 }
 
-/**
- * @param {HTMLElement} mountEl
- * @param {{onSelect:(iso:string)=>void}} options
- */
-export function createHistoryCalendar(mountEl, { onSelect }) {
-  /** @type {string[]} */
-  let availableDates = [];
-  let availableSet = new Set();
-  /** @type {string|null} */
-  let selectedDate = null;
+export function createHistoryCalendar(
+  mountEl: HTMLElement,
+  { onSelect }: { onSelect: (iso: string) => void },
+) {
+  let availableDates: string[] = [];
+  let availableSet = new Set<string>();
+  let selectedDate: string | null = null;
   let viewYear = 2027;
   let viewMonth = 0;
   let isOpen = false;
@@ -141,8 +130,7 @@ export function createHistoryCalendar(mountEl, { onSelect }) {
     };
   }
 
-  /** @param {number} delta */
-  function shiftMonth(delta) {
+  function shiftMonth(delta: number) {
     let total = viewYear * 12 + viewMonth + delta;
     const { minYm, maxYm } = minMaxBounds();
     if (minYm !== null && total < minYm) total = minYm;
@@ -199,8 +187,7 @@ export function createHistoryCalendar(mountEl, { onSelect }) {
     latestBtn.disabled = !n || selectedDate === availableDates[0];
   }
 
-  /** @param {string} iso */
-  function select(iso) {
+  function select(iso: string) {
     if (!availableSet.has(iso)) return;
     // The profile confirms the selected date via update() after loading the board.
     close();
@@ -238,11 +225,7 @@ export function createHistoryCalendar(mountEl, { onSelect }) {
   });
 
   return {
-    /**
-     * @param {string[]} dates
-     * @param {string|null} current
-     */
-    update(dates, current) {
+    update(dates: string[], current: string | null) {
       availableDates = Array.isArray(dates) ? dates.slice() : [];
       availableSet = new Set(availableDates);
       selectedDate = current || availableDates[0] || null;

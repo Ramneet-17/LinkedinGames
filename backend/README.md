@@ -52,7 +52,7 @@ All **7 playable games** fetch **live today's boards** inside a throwaway incogn
 - `backend/services/fetchers.py` — incognito Chrome DOM & CDP live fetchers and board parsers.
 - `tests/fixtures/` & `tests/contracts/test_dom_contracts.py` — DOM/SDUI contract fixtures and tests for all 7 playable games.
 - `frontend/src/profiles/` — local and static TypeScript entry points.
-- `frontend/` — `index.html`, `styles.css`, `app.js`, `shared.js` (shared icons & `createStepController`), and `renderers/*.js`.
+- `frontend/` — `index.html`, `styles.css`, `app.js`, `src/shared.ts` (shared icons & `createStepController`), and `renderers/*.js`.
 
 ## Visual Renderers
 

@@ -6,7 +6,7 @@ import {
   TANGO_SUN_SVG,
   createStepController,
   el,
-} from "../shared.js";
+} from "../src/shared";
 
 const KIND_LABELS = {
   edge: "Edge rule",
