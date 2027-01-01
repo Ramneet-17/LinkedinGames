@@ -11,6 +11,7 @@ on:
       - "frontend/**"
       - "scripts/build_snapshot.py"
       - "scripts/build_frontend.py"
+      - "scripts/desk.py"
       - "cli.py"
       - ".github/workflows/daily-pages.yml"
 

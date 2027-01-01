@@ -7,7 +7,7 @@ from pathlib import Path
 from fastapi.testclient import TestClient
 
 from backend import main as server
-from cli import create_static_app
+from scripts.desk import create_static_app
 from scripts.build_frontend import FRONTEND, build_pages, compile_profile
 
 
