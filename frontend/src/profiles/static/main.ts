@@ -5,7 +5,7 @@ import { createHistoryCalendar } from "../../components/calendar";
 import {
   init, state, openStage, showNotice, hydrateEntries, playableGames,
   updateProgress, renderGamesGrid, renderStageTabs,
-} from "../../../app.js";
+} from "../../app";
 
 function cardActions(game: Game, cached: Solution | undefined) {
   const play = el("a", {

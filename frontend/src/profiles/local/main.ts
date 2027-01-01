@@ -5,7 +5,7 @@ import { byId, requireElement, el } from "../../shared";
 import {
   state, init, openStage, closeStage, showNotice, setBadges, renderSolution,
   playableGames, updateProgress, renderGamesGrid, renderStageTabs, hydrateEntries,
-} from "../../../app.js";
+} from "../../app";
 
 function setInspectorOpen(open: boolean) {
   state.inspectorOpen = open;

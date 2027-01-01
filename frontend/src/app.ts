@@ -1,8 +1,12 @@
 /* Frontend controller for Puzzle Desk (LinkedIn Games Solvers).
  * Zero browser persistence: NO localStorage, NO sessionStorage, NO cookies, NO IndexedDB.
- * Board renderers live under ./src/renderers/*.ts and share ./src/shared.
+ * Board renderers live under ./renderers/*.ts and share ./shared.
  */
 
+import type { CacheResponse } from "./types/api";
+import type { AppState, Profile, Solution } from "./types/app";
+import type { PlayableGame, PuzzleResult } from "./types/games";
+import type { RendererContext } from "./types/ui";
 import {
   GAME_ICONS,
   MOON_SVG,
@@ -12,11 +16,10 @@ import {
   byId,
   requireElement,
   el,
-} from "./src/shared";
-import { RENDERERS } from "./src/renderers/index";
+} from "./shared";
+import { RENDERERS } from "./renderers/index";
 
-/** @type {import("./src/types/app").AppState} */
-const state = {
+const state: AppState = {
   games: [],
   activeGameId: null,
   cardStatus: {},
@@ -44,8 +47,7 @@ function clearBoardKeyHandler() {
   }
 }
 
-/** @returns {import("./src/types/ui").RendererContext} */
-function createRendererContext() {
+function createRendererContext(): RendererContext {
   return {
     isInspectorOpen: () => state.inspectorOpen,
     getTimer: () => state.stepTimer,
@@ -62,8 +64,7 @@ function createRendererContext() {
   };
 }
 
-/** @param {import("./src/types/app").AppState["theme"]} theme */
-function applyTheme(theme) {
+function applyTheme(theme: AppState["theme"]) {
   state.theme = theme;
   if (theme === "dark") {
     document.documentElement.setAttribute("data-theme", "dark");
@@ -74,8 +75,7 @@ function applyTheme(theme) {
   }
 }
 
-/** @param {import("./src/types/games").PlayableGame} gameId */
-function getGame(gameId) {
+function getGame(gameId: PlayableGame) {
   return state.games.find((g) => g.id === gameId);
 }
 
@@ -217,11 +217,7 @@ function renderGamesGrid() {
   }
 }
 
-/**
- * @param {"warn"|"ok"|"error"|null} kind
- * @param {string} message
- */
-function showNotice(kind, message) {
+function showNotice(kind: "warn" | "ok" | "error" | null, message: string) {
   const node = byId("ws-notice");
   if (!message) {
     node.className = "notice hidden";
@@ -232,8 +228,13 @@ function showNotice(kind, message) {
   node.textContent = message;
 }
 
-/** @param {{source?:import("./src/types/app").Solution["source"],verified?:boolean,unique?:boolean|null}} [badges] */
-function setBadges({ source, verified, unique } = {}) {
+function setBadges(
+  { source, verified, unique }: {
+    source?: Solution["source"];
+    verified?: boolean;
+    unique?: boolean | null;
+  } = {},
+) {
   const srcEl = byId("ws-source-badge");
   const verEl = byId("ws-verified-badge");
   const uniqEl = byId("ws-unique-badge");
@@ -271,8 +272,7 @@ function setBadges({ source, verified, unique } = {}) {
   }
 }
 
-/** @param {import("./src/types/games").PuzzleResult} result */
-function formatAnswerForCopy(result) {
+function formatAnswerForCopy(result: PuzzleResult) {
   if (!result) return "";
   if (result.game === "queens") {
     return result.queens.map(([r, c]) => `(${r + 1}, ${c + 1})`).join(", ");
@@ -316,11 +316,7 @@ function formatAnswerForCopy(result) {
   return "";
 }
 
-/**
- * @param {import("./src/types/app").Solution["source"]} source
- * @param {import("./src/types/games").PuzzleResult} result
- */
-function renderSolution(source, result) {
+function renderSolution(source: Solution["source"], result: PuzzleResult) {
   stopStepTimer();
   clearBoardKeyHandler();
   byId("ws-summary").textContent = result.summary || "";
@@ -343,8 +339,7 @@ function renderSolution(source, result) {
   }
 }
 
-/** @param {import("./src/types/games").PlayableGame} gameId */
-function openStage(gameId, { focusInput = false, showCached = true } = {}) {
+function openStage(gameId: PlayableGame, { focusInput = false, showCached = true } = {}) {
   stopStepTimer();
   clearBoardKeyHandler();
   const game = getGame(gameId);
@@ -385,8 +380,7 @@ function openStage(gameId, { focusInput = false, showCached = true } = {}) {
   }
 }
 
-/** @param {number} delta */
-function stepStageGame(delta) {
+function stepStageGame(delta: number) {
   const list = playableGames();
   if (!list.length) return;
   const idx = list.findIndex((g) => g.id === state.activeGameId);
@@ -404,8 +398,7 @@ function closeStage() {
   renderStageTabs();
 }
 
-/** @param {import("./src/types/api").CacheResponse["entries"]} entries */
-function hydrateEntries(entries, { cachedSuffix = " (cached)" } = {}) {
+function hydrateEntries(entries: CacheResponse["entries"], { cachedSuffix = " (cached)" } = {}) {
   for (const { id: gid } of playableGames()) {
     const entry = entries[gid];
     if (entry?.result.game === gid) {
@@ -425,11 +418,9 @@ function hydrateEntries(entries, { cachedSuffix = " (cached)" } = {}) {
   }
 }
 
-/** @type {import("./src/types/app").Profile} */
-let profile;
+let profile: Profile;
 
-/** @param {import("./src/types/app").Profile} selectedProfile */
-async function init(selectedProfile) {
+async function init(selectedProfile: Profile) {
   profile = selectedProfile;
   const prefersDark =
     window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;

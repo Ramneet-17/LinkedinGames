@@ -11,9 +11,7 @@
     "noUnusedParameters": true,
     "verbatimModuleSyntax": true,
     "isolatedModules": true,
-    "allowJs": true,
-    "checkJs": true,
     "noEmit": true
   },
-  "include": ["vite.config.ts", "app.js", "src/**/*.ts", "tests/**/*.ts"]
+  "include": ["vite.config.ts", "src/**/*.ts", "tests/**/*.ts"]
 }
