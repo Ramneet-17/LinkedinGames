@@ -1,14 +1,15 @@
 import type { ZipResult } from "../types/games";
 import type { RendererContext } from "../types/ui";
-import { el } from "../shared";
+import { el, fitCellSize } from "../shared";
 
 export function renderZip(container: HTMLElement, data: ZipResult, ctx: RendererContext) {
   const { rows, cols, numbers, walls, path } = data;
   const maxBoard = ctx.isInspectorOpen() ? 50 : 62;
-  const cellSize =
-    window.innerWidth <= 600
-      ? 38
-      : Math.min(maxBoard, Math.floor(500 / Math.max(rows, cols)));
+  const cellSize = fitCellSize(
+    cols,
+    Math.min(maxBoard, Math.floor(500 / Math.max(rows, cols))),
+    { maxMobile: 46, chrome: 52 },
+  );
   const waypointMap: Record<string, number> = {};
   const maxWaypoint = Math.max(...Object.keys(numbers).map(Number));
   for (const [num, [r, c]] of Object.entries(numbers)) {
