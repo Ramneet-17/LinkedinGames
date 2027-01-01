@@ -135,7 +135,9 @@ The GitHub Pages workflow continues to package the read-only viewer in `dist/pag
 
 ## Running Tests
 
-Run all standalone solver suites, web API tests, and DOM contract tests:
+Run `npm --prefix frontend ci` first to include the TypeScript contract test. It checks the seven solvers, local API responses and snapshot formats against `frontend/src/types/`. Without Node and the frontend dependencies, Python skips that test.
+
+Run all standalone solver suites, web API tests, and contract tests:
 
 ```bash
 uv run --locked python -m unittest discover -v
