@@ -1506,41 +1506,36 @@ function renderSumbreak(container, data) {
       svg.setAttribute("height", String(hPx));
       svg.setAttribute("viewBox", `0 0 ${wPx} ${hPx}`);
 
-      const defs = document.createElementNS(svgNS, "defs");
-      const marker = document.createElementNS(svgNS, "marker");
-      marker.setAttribute("id", "sb-arrow");
-      marker.setAttribute("markerWidth", "8");
-      marker.setAttribute("markerHeight", "8");
-      marker.setAttribute("refX", "6");
-      marker.setAttribute("refY", "4");
-      marker.setAttribute("orient", "auto");
-      const head = document.createElementNS(svgNS, "path");
-      head.setAttribute("d", "M0,1 L7,4 L0,7 Z");
-      head.setAttribute("fill", "#d97706");
-      marker.appendChild(head);
-      defs.appendChild(marker);
-      svg.appendChild(defs);
-
       const x1 = nextMove.from[1] * (slotSize + gap) + slotSize / 2;
       const y1 = nextMove.from[0] * (slotSize + gap) + slotSize / 2;
       const x2 = nextMove.to[1] * (slotSize + gap) + slotSize / 2;
       const y2 = nextMove.to[0] * (slotSize + gap) + slotSize / 2;
-      const dx = x2 - x1;
-      const dy = y2 - y1;
-      const dist = Math.hypot(dx, dy) || 1;
-      const trim = slotSize * 0.22;
+      const mx = (x1 + x2) / 2;
+      const my = (y1 + y2) / 2;
+      const angle = (Math.atan2(y2 - y1, x2 - x1) * 180) / Math.PI;
 
-      const line = document.createElementNS(svgNS, "line");
-      line.setAttribute("x1", String(x1 + (dx / dist) * trim));
-      line.setAttribute("y1", String(y1 + (dy / dist) * trim));
-      line.setAttribute("x2", String(x2 - (dx / dist) * (slotSize * 0.3)));
-      line.setAttribute("y2", String(y2 - (dy / dist) * (slotSize * 0.3)));
-      line.setAttribute("stroke", "#f59e0b");
-      line.setAttribute("stroke-width", "4.5");
-      line.setAttribute("stroke-linecap", "round");
-      line.setAttribute("marker-end", "url(#sb-arrow)");
-      svg.appendChild(line);
+      // Crisp centered chevron badge sitting neatly in the gap between bubbles.
+      const g = document.createElementNS(svgNS, "g");
+      g.setAttribute("class", "sb-chevron-badge");
+      g.setAttribute("transform", `translate(${mx}, ${my}) rotate(${angle})`);
 
+      const pill = document.createElementNS(svgNS, "circle");
+      pill.setAttribute("cx", "0");
+      pill.setAttribute("cy", "0");
+      pill.setAttribute("r", "12");
+      pill.setAttribute("class", "sb-chevron-bg");
+      g.appendChild(pill);
+
+      const chevron = document.createElementNS(svgNS, "path");
+      chevron.setAttribute("d", "M-3.5,-4.5 L2,0 L-3.5,4.5");
+      chevron.setAttribute("fill", "none");
+      chevron.setAttribute("stroke-width", "2.4");
+      chevron.setAttribute("stroke-linecap", "round");
+      chevron.setAttribute("stroke-linejoin", "round");
+      chevron.setAttribute("class", "sb-chevron-stroke");
+      g.appendChild(chevron);
+
+      svg.appendChild(g);
       inner.appendChild(svg);
       moveLabel.textContent = `Drag ${nextMove.src_label} (${nextMove.from[0] + 1}, ${
         nextMove.from[1] + 1
