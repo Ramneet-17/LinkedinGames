@@ -89,7 +89,7 @@ LinkedinGames/
 ```bash
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
-.venv/bin/python web/server.py
+.venv/bin/python web/run.py --profile local
 ```
 
 Open `http://127.0.0.1:8000` (interactive OpenAPI docs at `http://127.0.0.1:8000/docs`).
@@ -134,10 +134,10 @@ done
 
 Two GitHub Actions keep the live site ([ramneet-17.github.io/LinkedinGames](https://ramneet-17.github.io/LinkedinGames/)) compact and up to date **without committing bot data to `main`**:
 
-1. **Daily fetch & publish (`.github/workflows/daily-pages.yml`, `01:15 UTC` daily):** Checks out `main` (code) and the dedicated orphan **`snapshots`** branch (data), installs `wamerican` if needed for Wend, runs `web/build_snapshot.py` in headless incognito Chrome, writes minified `history/YYYY-MM-DD.json` (~27 KB raw / ~3.9 KB gzipped per day), refreshes `index.json`, pushes **only to `snapshots`**, and deploys `web/static/` + staged snapshot data to **GitHub Pages**.
+1. **Daily fetch & publish (`.github/workflows/daily-pages.yml`, `01:15 UTC` daily):** Checks out `main` (code) and the dedicated orphan **`snapshots`** branch (data), installs `wamerican` if needed for Wend, runs `web/build_snapshot.py` in headless incognito Chrome, writes minified `history/YYYY-MM-DD.json` (~27 KB raw / ~3.9 KB gzipped per day), refreshes `index.json`, pushes **only to `snapshots`**, and deploys the read-only `dist/pages/` build to **GitHub Pages**.
 2. **Retention cleanup (`.github/workflows/prune-history.yml`, `02:30 UTC` daily):** Runs `web/prune_history.py --days 365` on `snapshots`, deletes any snapshot older than 1 year (365 days), refreshes `index.json`, and redeploys Pages when anything is removed.
 
-When opened without the FastAPI backend (such as on GitHub Pages), `web/static/app.js` automatically switches to **Static Snapshot mode**, rendering all solved boards and step-by-step logical flows with a themed **calendar date picker** (`web/static/calendar.js`) while hiding server-only controls (`Clear cache`, `Re-fetch`, `Input`).
+Both workflows use the static profile. It packages only the viewer, shared rendering assets and snapshot data. The browser never probes the local API. The local profile uses FastAPI and reports connection failures without falling back to snapshots.
 
 ### Branch Protection
 - `main` is protected by a **PR-only Repository Ruleset** (no direct pushes, 1 approving review required, no force-push, no deletion; only repository admin can bypass PR review).
@@ -145,12 +145,17 @@ When opened without the FastAPI backend (such as on GitHub Pages), `web/static/a
 
 > **Note:** GitHub Pages is free on **public** repositories. Also, LinkedIn occasionally challenges automated requests from datacenter/CI IPs — any blocked game is recorded honestly as unavailable instead of failing the workflow.
 
-To test the static history build locally:
+### Run profiles
 
-```bash
-.venv/bin/python web/build_snapshot.py --samples-only
-.venv/bin/python -m http.server 8090 --directory web/static
-```
+Run one command from the repository root after installing dependencies.
+
+| Command | Result |
+| --- | --- |
+| `.venv/bin/python web/run.py --profile local` | Open http://127.0.0.1:8000 for live fetching, samples and manual solving. Choose **Sample** to load an editable example, change it and select **Solve input**. |
+| `.venv/bin/python web/run.py --profile static` | Open http://127.0.0.1:8090 to preview read-only sample solutions. |
+| `.venv/bin/python web/run.py --profile static --data-dir _snapshots --build-only` | Build Pages from an existing archive with `index.json` and `history/`. |
+
+The static profile replaces `dist/pages/` on each build. Omit `--build-only` to preview a real archive. The calendar, solution playback and answer copying work without a solver API.
 
 Syntax-check all frontend ES modules (requires Node.js):
 

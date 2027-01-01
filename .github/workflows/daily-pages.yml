@@ -10,6 +10,8 @@ on:
     paths:
       - "web/static/**"
       - "web/build_snapshot.py"
+      - "web/build_static.py"
+      - "web/run.py"
       - ".github/workflows/daily-pages.yml"
 
 permissions:
@@ -41,10 +43,6 @@ jobs:
         uses: actions/setup-python@v7
         with:
           python-version: "3.11"
-          cache: "pip"
-
-      - name: Install Python dependencies
-        run: pip install -r requirements.txt
 
       - name: Ensure English dictionary and headless Chrome are available
         run: |
@@ -80,12 +78,8 @@ jobs:
             echo "Snapshot unchanged; nothing to commit."
           fi
 
-      - name: Stage snapshot data into static bundle
-        run: |
-          rm -rf web/static/data
-          mkdir -p web/static/data
-          cp -r _snapshots/index.json web/static/data/
-          cp -r _snapshots/history web/static/data/
+      - name: Build read-only Pages site
+        run: python web/run.py --profile static --build-only --data-dir _snapshots
 
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v6
@@ -93,7 +87,7 @@ jobs:
       - name: Upload static site artifact
         uses: actions/upload-pages-artifact@v5
         with:
-          path: "web/static"
+          path: "dist/pages"
 
       - name: Deploy to GitHub Pages
         id: deployment

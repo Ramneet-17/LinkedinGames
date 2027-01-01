@@ -55,13 +55,9 @@ jobs:
             echo "changed=false" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Stage snapshot data into static bundle
+      - name: Build read-only Pages site
         if: steps.commit_check.outputs.changed == 'true'
-        run: |
-          rm -rf web/static/data
-          mkdir -p web/static/data
-          cp -r _snapshots/index.json web/static/data/
-          cp -r _snapshots/history web/static/data/
+        run: python web/run.py --profile static --build-only --data-dir _snapshots
 
       - name: Configure GitHub Pages
         if: steps.commit_check.outputs.changed == 'true'
@@ -71,7 +67,7 @@ jobs:
         if: steps.commit_check.outputs.changed == 'true'
         uses: actions/upload-pages-artifact@v5
         with:
-          path: "web/static"
+          path: "dist/pages"
 
       - name: Redeploy GitHub Pages
         if: steps.commit_check.outputs.changed == 'true'

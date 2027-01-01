@@ -70,17 +70,21 @@
 
         <div id="history-picker" class="history-picker hidden"></div>
 
+        <!-- local -->
         <button id="clear-cache-btn" class="btn btn-sm btn-quiet" type="button" title="Flush cached boards from server RAM">
           Clear cache
         </button>
+        <!-- /local -->
 
         <button id="theme-toggle" class="icon-btn" type="button" aria-label="Switch color theme" title="Switch color theme">
           <svg id="theme-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></svg>
         </button>
 
+        <!-- local -->
         <button id="fetch-all-btn" class="btn btn-primary" type="button">
           Fetch all live
         </button>
+        <!-- /local -->
       </div>
     </div>
   </header>
@@ -89,7 +93,7 @@
     <aside class="sidebar" aria-label="Daily games lineup">
       <div class="intro">
         <h2>Today's lineup</h2>
-        <p>Click a game to inspect or fetch its board anonymously in this tab.</p>
+        <p>Choose a game or browse solutions by date.</p>
       </div>
       <section id="games-grid" class="games-grid" aria-label="Daily games">
         <!-- Populated by app.js -->
@@ -98,14 +102,13 @@
 
     <section id="stage" class="stage" aria-live="polite" aria-label="Solution stage">
       <div id="stage-welcome" class="stage-welcome">
-        <h2>Pick a game to solve</h2>
-        <p>
-          Select any puzzle on the left to fetch today's live board in incognito mode, run a sample
-          board, or paste a board.
-        </p>
+        <h2>Pick a game</h2>
+        <p>Choose a game to view its solution.</p>
+        <!-- local -->
         <button id="welcome-fetch-all" class="btn btn-primary" type="button">
           Fetch all live
         </button>
+        <!-- /local -->
       </div>
 
       <div id="stage-content" class="stage-content hidden">
@@ -141,9 +144,11 @@
             <button id="ws-copy-btn" class="btn btn-sm btn-quiet hidden" type="button">
               Copy answer
             </button>
+            <!-- local -->
             <button id="ws-toggle-input-btn" class="btn btn-sm btn-quiet" type="button" aria-expanded="false">
               Input
             </button>
+            <!-- /local -->
             <a id="ws-linkedin-link" class="btn btn-sm btn-quiet" href="https://www.linkedin.com/games" target="_blank" rel="noopener noreferrer">
               Open game
             </a>
@@ -160,10 +165,11 @@
         <div id="stage-body" class="stage-body inspector-collapsed">
           <div class="board-mat">
             <div id="solution-visual" class="solution-visual">
-              <p class="empty-state">Choose Fetch live, try a sample board, or open Input to view a solution.</p>
+              <p class="empty-state">Select a game to see its solution.</p>
             </div>
           </div>
 
+          <!-- local -->
           <aside id="inspector" class="inspector hidden">
             <div class="inspector-head">
               <h3>Puzzle input</h3>
@@ -182,6 +188,7 @@
               <span id="ws-timing" class="timing"></span>
             </div>
           </aside>
+          <!-- /local -->
         </div>
       </div>
     </section>
@@ -189,8 +196,10 @@
 
   <footer class="footer">
     <span id="footer-mode-label">FastAPI RAM-only server</span>
+    <!-- local -->
     <span id="footer-docs-sep" class="footer-sep" aria-hidden="true">/</span>
     <a id="footer-docs-link" href="/docs" target="_blank" rel="noopener noreferrer">API docs</a>
+    <!-- /local -->
     <span class="footer-sep" aria-hidden="true">/</span>
     <span id="footer-privacy-label">Zero cookies, zero storage</span>
   </footer>
@@ -203,6 +212,6 @@
     </p>
   </noscript>
 
-  <script type="module" src="./app.js"></script>
+  <script type="module" src="./local.js"></script>
 </body>
 </html>

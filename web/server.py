@@ -110,6 +110,10 @@ def create_app(
     async def favicon_asset() -> Any:
         return _serve_asset("favicon.svg", "image/svg+xml")
 
+    @fastapi_app.get("/local.js", include_in_schema=False)
+    async def local_asset() -> Any:
+        return _serve_asset("local.js", "application/javascript; charset=utf-8")
+
     @fastapi_app.get("/app.js", include_in_schema=False)
     async def script_asset() -> Any:
         return _serve_asset("app.js", "application/javascript; charset=utf-8")
