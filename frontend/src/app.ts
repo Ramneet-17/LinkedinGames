@@ -339,6 +339,18 @@ function renderSolution(source: Solution["source"], result: PuzzleResult) {
   }
 }
 
+function setDrawerOpen(open: boolean) {
+  const sidebar = document.getElementById("games-sidebar");
+  const backdrop = document.getElementById("sidebar-backdrop");
+  const toggle = document.getElementById("menu-toggle-btn");
+  if (!sidebar || !backdrop || !toggle) return;
+  sidebar.classList.toggle("open", open);
+  backdrop.classList.toggle("hidden", !open);
+  toggle.setAttribute("aria-expanded", open ? "true" : "false");
+  toggle.setAttribute("aria-label", open ? "Close games menu" : "Open games menu");
+  document.body.classList.toggle("drawer-open", open);
+}
+
 function openStage(gameId: PlayableGame, { focusInput = false, showCached = true } = {}) {
   stopStepTimer();
   clearBoardKeyHandler();
@@ -376,7 +388,8 @@ function openStage(gameId: PlayableGame, { focusInput = false, showCached = true
   renderGamesGrid();
   renderStageTabs();
   if (window.innerWidth <= 960) {
-    byId("stage").scrollIntoView({ behavior: "smooth", block: "nearest" });
+    setDrawerOpen(false);
+    byId("stage").scrollIntoView({ behavior: "smooth", block: "start" });
   }
 }
 
@@ -440,6 +453,15 @@ async function init(selectedProfile: Profile) {
   byId("theme-toggle").addEventListener("click", () => {
     applyTheme(state.theme === "dark" ? "light" : "dark");
   });
+  document.getElementById("menu-toggle-btn")?.addEventListener("click", () => {
+    const isOpen = document.getElementById("games-sidebar")?.classList.contains("open");
+    setDrawerOpen(!isOpen);
+  });
+  document.getElementById("sidebar-close-btn")?.addEventListener("click", () => setDrawerOpen(false));
+  document.getElementById("sidebar-backdrop")?.addEventListener("click", () => setDrawerOpen(false));
+  window.addEventListener("resize", () => {
+    if (window.innerWidth > 960) setDrawerOpen(false);
+  });
   byId("ws-close-btn").addEventListener("click", closeStage);
   byId("stage-prev-btn").addEventListener("click", () => stepStageGame(-1));
   byId("stage-next-btn").addEventListener("click", () => stepStageGame(1));
@@ -461,7 +483,9 @@ async function init(selectedProfile: Profile) {
 
   document.addEventListener("keydown", (e) => {
     const tag = e.target instanceof Element ? e.target.tagName : "";
-    if (e.key === "Escape" && state.activeGameId) {
+    if (e.key === "Escape" && document.getElementById("games-sidebar")?.classList.contains("open")) {
+      setDrawerOpen(false);
+    } else if (e.key === "Escape" && state.activeGameId) {
       closeStage();
     } else if (tag !== "TEXTAREA" && tag !== "INPUT" && state.activeGameId) {
       if (e.key === "[") stepStageGame(-1);

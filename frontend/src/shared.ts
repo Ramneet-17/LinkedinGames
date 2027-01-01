@@ -262,3 +262,15 @@ export function byId(id: string) {
   if (!node) throw new Error(`Missing element: #${id}`);
   return node;
 }
+
+/** Size board cells to fit comfortably on narrow mobile screens while preserving desktop sizing. */
+export function fitCellSize(
+  cols: number,
+  desktopSize: number,
+  { maxMobile = 50, gap = 0, chrome = 56 }: { maxMobile?: number; gap?: number; chrome?: number } = {},
+) {
+  if (window.innerWidth > 600) return desktopSize;
+  const count = Math.max(1, cols);
+  const available = window.innerWidth - chrome - gap * Math.max(0, count - 1);
+  return Math.max(26, Math.min(maxMobile, Math.floor(available / count)));
+}

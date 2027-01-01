@@ -7,6 +7,7 @@ import {
   TANGO_SUN_SVG,
   createStepController,
   el,
+  fitCellSize,
 } from "../shared";
 
 const KIND_LABELS = {
@@ -18,7 +19,7 @@ const KIND_LABELS = {
 
 export function renderTango(container: HTMLElement, data: TangoResult, ctx: RendererContext) {
   const n = data.size;
-  const cellSize = window.innerWidth <= 600 ? 44 : Math.min(62, Math.floor(460 / n));
+  const cellSize = fitCellSize(n, Math.min(62, Math.floor(460 / n)), { maxMobile: 48, chrome: 52 });
   const steps = Array.isArray(data.steps) ? data.steps : [];
   const maxStep = steps.length;
 

@@ -50,7 +50,7 @@ export function renderQueens(container: HTMLElement, data: QueensResult, ctx: Re
   const frame = el("div", { className: "board-frame" });
   const board = el("div", {
     className: "board-grid",
-    style: `grid-template-columns: repeat(${n}, auto);`,
+    style: `grid-template-columns: repeat(${n}, auto);--board-cols:${n};`,
   });
   const cells: { r: number; c: number; node: HTMLElement; label: string }[] = [];
 

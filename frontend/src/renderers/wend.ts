@@ -1,10 +1,14 @@
 import type { WendResult } from "../types/games";
-import { cellAt, requiredAt, REGION_VARS, WEND_PATH_VARS, el } from "../shared";
+import { cellAt, requiredAt, REGION_VARS, WEND_PATH_VARS, el, fitCellSize } from "../shared";
 
 export function renderWend(container: HTMLElement, data: WendResult) {
   const { rows, cols, grid, words } = data;
   const maxDim = Math.max(rows, cols);
-  const cellSize = window.innerWidth <= 600 ? 38 : Math.min(62, Math.floor(480 / maxDim));
+  const cellSize = fitCellSize(
+    cols,
+    Math.min(62, Math.floor(480 / maxDim)),
+    { maxMobile: 46, chrome: 52 },
+  );
   const owner: Map<string, number> = new Map();
   words.forEach((w, idx) => {
     for (const [r, c] of w.path) owner.set(`${r},${c}`, idx);

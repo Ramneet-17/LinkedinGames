@@ -1,13 +1,17 @@
 import type { PatchesResult } from "../types/games";
-import { requiredAt, PATCH_SHAPE_SVGS, REGION_VARS, el } from "../shared";
+import { requiredAt, PATCH_SHAPE_SVGS, REGION_VARS, el, fitCellSize } from "../shared";
 
 const SHAPE_LABELS = { square: "Square", wide: "Wide", tall: "Tall", any: "Any" };
 
 export function renderPatches(container: HTMLElement, data: PatchesResult) {
   const { rows, cols, rects } = data;
   const maxDim = Math.max(rows, cols);
-  const cellSize = window.innerWidth <= 600 ? 38 : Math.min(62, Math.floor(480 / maxDim));
   const gap = 3;
+  const cellSize = fitCellSize(
+    cols,
+    Math.min(62, Math.floor(480 / maxDim)),
+    { maxMobile: 46, gap: 0, chrome: 56 },
+  );
   let activeIdx: number | null = null;
 
   const canvas = el("div", { className: "patches-canvas" });

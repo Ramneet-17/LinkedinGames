@@ -1,6 +1,6 @@
 import type { Position, SumbreakCell, SumbreakResult } from "../types/games";
 import type { RendererContext } from "../types/ui";
-import { cellAt, requiredAt, createStepController, el } from "../shared";
+import { cellAt, requiredAt, createStepController, el, fitCellSize } from "../shared";
 
 function bubbleStyleFor(cellData: Exclude<SumbreakCell, { kind: "empty" }>) {
   if (cellData.kind === "op") return "background:var(--sb-op-bg);color:var(--sb-op-ink);";
@@ -18,8 +18,8 @@ export function renderSumbreak(container: HTMLElement, data: SumbreakResult, ctx
   let mergeTimer: number | null = null;
   let popCoord: Position | null = null;
   const maxStep = data.steps.length - 1;
-  const slotSize = window.innerWidth <= 600 ? 46 : 64;
   const gap = 12;
+  const slotSize = fitCellSize(data.cols, 64, { maxMobile: 52, gap, chrome: 56 });
 
   const finalBanner = el("div", {
     className: "sb-final-pill",
