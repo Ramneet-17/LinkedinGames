@@ -1,47 +1,60 @@
-/* Stateless frontend for LinkedIn Games Solver.
+/* Stateless frontend for Puzzle Desk (LinkedIn Games Solvers).
  * Intentionally uses NO localStorage, NO sessionStorage, NO cookies, and NO IndexedDB.
  */
 
+const GAME_ACCENTS = {
+  queens: "#6d4aff",
+  zip: "#0066ff",
+  "mini-sudoku": "#0b8a5b",
+  patches: "#d97706",
+  wend: "#dc4a2d",
+  sumbreak: "#0284c7",
+};
+
 const PASTEL_PALETTE = [
-  "#c7d2fe",
-  "#fde68a",
-  "#bbf7d0",
-  "#fbcfe8",
-  "#bae6fd",
-  "#fed7aa",
-  "#ddd6fe",
-  "#fecaca",
-  "#a7f3d0",
-  "#e9d5ff",
-  "#fef08a",
-  "#cbd5e1",
+  "#d8d4ff",
+  "#fde7a6",
+  "#c2f3d8",
+  "#fbd0e8",
+  "#c4e6ff",
+  "#fed9b8",
+  "#e2d5ff",
+  "#fcc7c7",
+  "#b8f0dc",
+  "#ecd6ff",
+  "#faf0a5",
+  "#d3dce6",
 ];
 
 const PATH_PALETTE = [
-  "#0a66c2",
-  "#057642",
-  "#b24020",
-  "#7c5cbf",
-  "#c37d16",
+  "#0066ff",
+  "#0b8a5b",
+  "#dc4a2d",
+  "#6d4aff",
+  "#c26d06",
   "#0e7490",
   "#be123c",
 ];
 
 const GAME_ICONS = {
-  queens: `<svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d="M3 18h18v2H3v-2zm0-3L5 6l4.5 4L12 4l2.5 6L19 6l2 9H3z"/></svg>`,
-  zip: `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="2"/><path d="M8 6h6a2 2 0 0 1 2 2v4a2 2 0 0 0 2 2h0"/><circle cx="18" cy="18" r="2"/><path d="M6 8v8a2 2 0 0 0 2 2h8"/></svg>`,
-  "mini-sudoku": `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="9" y1="4" x2="9" y2="20"/><line x1="15" y1="4" x2="15" y2="20"/><line x1="3" y1="12" x2="21" y2="12"/></svg>`,
-  patches: `<svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><rect x="3" y="3" width="9" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5" opacity=".75"/><rect x="14" y="10" width="7" height="11" rx="1.5" opacity=".9"/><rect x="3" y="14" width="9" height="7" rx="1.5" opacity=".6"/></svg>`,
-  wend: `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7l3 10 3-7 3 7 3-10 4 4"/></svg>`,
-  sumbreak: `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><rect x="3" y="3" width="8" height="8" rx="1.5"/><rect x="13" y="13" width="8" height="8" rx="1.5"/><path d="M7 5.5v3M5.5 7h3M15.5 17h3"/></svg>`,
+  queens: `<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M3 18h18v2H3v-2zm0-3L5 6l4.5 4L12 4l2.5 6L19 6l2 9H3z"/></svg>`,
+  zip: `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="2"/><path d="M8 6h6a2 2 0 0 1 2 2v4a2 2 0 0 0 2 2"/><circle cx="18" cy="18" r="2"/><path d="M6 8v8a2 2 0 0 0 2 2h8"/></svg>`,
+  "mini-sudoku": `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="9" y1="4" x2="9" y2="20"/><line x1="15" y1="4" x2="15" y2="20"/><line x1="3" y1="12" x2="21" y2="12"/></svg>`,
+  patches: `<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><rect x="3" y="3" width="9" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5" opacity=".72"/><rect x="14" y="10" width="7" height="11" rx="1.5" opacity=".9"/><rect x="3" y="14" width="9" height="7" rx="1.5" opacity=".62"/></svg>`,
+  wend: `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7l3 10 3-7 3 7 3-10 4 4"/></svg>`,
+  sumbreak: `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><rect x="3" y="3" width="8" height="8" rx="1.5"/><rect x="13" y="13" width="8" height="8" rx="1.5"/><path d="M7 5.5v3M5.5 7h3M15.5 17h3"/></svg>`,
 };
+
+const SUN_SVG = `<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>`;
+const MOON_SVG = `<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>`;
 
 const state = {
   games: [],
   activeGameId: null,
   cardStatus: {},
-  solutions: {}, // In-memory only (cleared on reload/close; never written to disk or storage)
+  solutions: {}, // Tab RAM only — cleared on reload or close.
   sbTimer: null,
+  theme: "light",
 };
 
 function el(tag, attrs = {}, children = []) {
@@ -72,6 +85,17 @@ function stopSumbreakTimer() {
   }
 }
 
+function applyTheme(theme) {
+  state.theme = theme;
+  if (theme === "dark") {
+    document.documentElement.setAttribute("data-theme", "dark");
+    document.getElementById("theme-icon").innerHTML = SUN_SVG;
+  } else {
+    document.documentElement.removeAttribute("data-theme");
+    document.getElementById("theme-icon").innerHTML = MOON_SVG;
+  }
+}
+
 async function apiJson(url, options = {}) {
   const res = await fetch(url, {
     cache: "no-store",
@@ -86,8 +110,22 @@ function getGame(gameId) {
   return state.games.find((g) => g.id === gameId);
 }
 
-function setCardStatus(gameId, kind, text) {
-  state.cardStatus[gameId] = { kind, text };
+function accentFor(gameId) {
+  return GAME_ACCENTS[gameId] || "#101828";
+}
+
+function updateProgress() {
+  const total = state.games.length || 6;
+  const solvedCount = state.games.filter((g) => Boolean(state.solutions[g.id])).length;
+  document.getElementById("progress-label").textContent = `${solvedCount} of ${total} solved`;
+  document.getElementById("progress-fill").style.width = `${Math.round(
+    (solvedCount / total) * 100
+  )}%`;
+}
+
+function setCardStatus(gameId, kind, text, loading = false) {
+  state.cardStatus[gameId] = { kind, text, loading };
+  updateProgress();
   renderGamesGrid();
 }
 
@@ -98,83 +136,87 @@ function renderGamesGrid() {
     const isActive = state.activeGameId === game.id;
     const cached = state.solutions[game.id];
     const status = state.cardStatus[game.id];
+    const accent = accentFor(game.id);
 
-    const statusNode = status
-      ? el("div", {
-          className: `card-status ${status.kind || ""}`,
-          text: status.text,
-        })
-      : null;
+    const statusKind = status ? status.kind : cached ? "ok" : "";
+    const statusText = status
+      ? status.text
+      : cached
+      ? `Solved in ${cached.result.elapsed_ms} ms`
+      : "Ready to fetch";
+    const isLoading = Boolean(status && status.loading);
+
+    const statusIndicator = isLoading
+      ? el("span", { className: "spinner", "aria-hidden": "true" })
+      : el("span", { className: "status-dot", "aria-hidden": "true" });
 
     const card = el(
       "article",
       {
-        className: `game-card clickable${isActive ? " active" : ""}${
-          cached ? " solved" : ""
-        }`,
+        className: `game-card${isActive ? " active" : ""}${cached ? " solved" : ""}`,
+        style: `--card-accent:${accent}`,
         role: "button",
         tabindex: "0",
-        "aria-label": cached
-          ? `Open saved in-memory solution for ${game.name}`
-          : `Open ${game.name}`,
-        onClick: () => openWorkspace(game.id, { showCached: true }),
+        "aria-label": cached ? `Open solution for ${game.name}` : `Open ${game.name}`,
+        onClick: () => openStage(game.id, { showCached: true }),
         onKeydown: (e) => {
           if (e.key === "Enter" || e.key === " ") {
             e.preventDefault();
-            openWorkspace(game.id, { showCached: true });
+            openStage(game.id, { showCached: true });
           }
         },
       },
       [
-        el("div", { className: "card-head" }, [
+        el("div", { className: "card-top" }, [
           el("div", {
             className: "game-icon",
-            style: `background:${game.accent}`,
+            style: `background:${accent}`,
             html: GAME_ICONS[game.id] || "",
           }),
-          el("div", { className: "card-title-wrap" }, [
+          el("div", { className: "card-meta" }, [
             el("h3", { text: game.name }),
             el("p", { text: game.tagline }),
           ]),
-          cached
-            ? el("span", {
-                className: "pill pill-ok card-solved-pill",
-                text: "View ✓",
-              })
-            : null,
         ]),
-        statusNode,
-        el("div", { className: "card-actions" }, [
+        el("div", { className: `card-status ${statusKind}` }, [
+          statusIndicator,
+          el("span", { text: statusText }),
+        ]),
+        el("div", { className: "card-foot" }, [
           el("button", {
-            className: "btn btn-sm btn-primary",
+            className: `btn btn-sm ${cached ? "btn-quiet" : "btn-primary"}`,
             type: "button",
-            text:
-              cached && cached.source === "linkedin_live"
-                ? "View Solution"
-                : "Fetch & Solve",
+            disabled: isLoading,
+            text: isLoading ? "Fetching..." : cached ? "View solution" : "Fetch live",
             onClick: (e) => {
               e.stopPropagation();
-              openAndFetch(game.id);
+              if (cached) {
+                openStage(game.id, { showCached: true });
+              } else {
+                openAndFetch(game.id);
+              }
             },
           }),
-          el("button", {
-            className: "btn btn-sm btn-secondary",
-            type: "button",
-            text: "Solve Sample",
-            onClick: (e) => {
-              e.stopPropagation();
-              openAndSolveSample(game.id);
-            },
-          }),
-          el("button", {
-            className: "btn btn-sm btn-ghost",
-            type: "button",
-            text: "Paste Board",
-            onClick: (e) => {
-              e.stopPropagation();
-              openWorkspace(game.id, { focusInput: true, showCached: true });
-            },
-          }),
+          el("div", { className: "card-quiet-links" }, [
+            el("button", {
+              className: "link-btn",
+              type: "button",
+              text: "Sample",
+              onClick: (e) => {
+                e.stopPropagation();
+                openAndSolveSample(game.id);
+              },
+            }),
+            el("button", {
+              className: "link-btn",
+              type: "button",
+              text: "Edit",
+              onClick: (e) => {
+                e.stopPropagation();
+                openStage(game.id, { focusInput: true, showCached: true });
+              },
+            }),
+          ]),
         ]),
       ]
     );
@@ -200,46 +242,47 @@ function setBadges({ source, verified, unique } = {}) {
 
   if (source) {
     const labelMap = {
-      sample: "Sample puzzle",
-      custom: "Custom input (in memory)",
-      screenshot: "Screenshot OCR (in memory)",
-      linkedin_live: "Live from LinkedIn",
+      sample: "Sample",
+      custom: "Custom input",
+      screenshot: "Screenshot OCR",
+      linkedin_live: "Live fetch",
     };
     srcEl.textContent = labelMap[source] || source;
-    srcEl.className = "pill";
+    srcEl.className = "badge";
   } else {
-    srcEl.className = "pill hidden";
+    srcEl.className = "badge hidden";
   }
 
   if (verified === true) {
-    verEl.textContent = "Verified ✓";
-    verEl.className = "pill pill-ok";
+    verEl.textContent = "Verified";
+    verEl.className = "badge badge-ok";
   } else if (verified === false) {
-    verEl.textContent = "Verification failed";
-    verEl.className = "pill pill-warn";
+    verEl.textContent = "Unverified";
+    verEl.className = "badge badge-warn";
   } else {
-    verEl.className = "pill hidden";
+    verEl.className = "badge hidden";
   }
 
   if (unique === true) {
-    uniqEl.textContent = "Unique solution";
-    uniqEl.className = "pill pill-ok";
+    uniqEl.textContent = "Unique";
+    uniqEl.className = "badge badge-ok";
   } else if (unique === false) {
     uniqEl.textContent = "Multiple solutions";
-    uniqEl.className = "pill pill-warn";
+    uniqEl.className = "badge badge-warn";
   } else {
-    uniqEl.className = "pill hidden";
+    uniqEl.className = "badge hidden";
   }
 }
 
-function openWorkspace(gameId, { focusInput = false, showCached = true } = {}) {
+function openStage(gameId, { focusInput = false, showCached = true } = {}) {
   stopSumbreakTimer();
   const game = getGame(gameId);
   if (!game) return;
   const changed = state.activeGameId !== gameId;
   state.activeGameId = gameId;
 
-  document.getElementById("workspace").classList.remove("hidden");
+  document.getElementById("stage").classList.remove("hidden");
+  document.getElementById("stage-dot").style.background = accentFor(gameId);
   document.getElementById("ws-title").textContent = game.name;
   document.getElementById("ws-hint").textContent = game.input_hint;
   document.getElementById("ws-linkedin-link").href = game.url;
@@ -258,11 +301,11 @@ function openWorkspace(gameId, { focusInput = false, showCached = true } = {}) {
     showNotice(null, "");
     setBadges({});
     document.getElementById("solution-visual").innerHTML =
-      '<p class="empty-hint">Click Fetch Live, Load Sample, or paste today\'s puzzle to solve it.</p>';
+      '<p class="empty-state">Choose Fetch live, try a sample board, or paste a puzzle to view its solution.</p>';
   }
 
   renderGamesGrid();
-  document.getElementById("workspace").scrollIntoView({ behavior: "smooth", block: "nearest" });
+  document.getElementById("stage").scrollIntoView({ behavior: "smooth", block: "nearest" });
   if (focusInput) {
     document.getElementById("ws-input").focus();
   }
@@ -271,13 +314,13 @@ function openWorkspace(gameId, { focusInput = false, showCached = true } = {}) {
 async function openAndFetch(gameId, { force = false } = {}) {
   const cached = state.solutions[gameId];
   if (!force && cached && cached.source === "linkedin_live") {
-    openWorkspace(gameId, { showCached: true });
+    openStage(gameId, { showCached: true });
     return;
   }
 
-  openWorkspace(gameId, { showCached: false });
-  setCardStatus(gameId, "", "Fetching live board in incognito Chrome…");
-  showNotice("ok", "Fetching live public board in incognito Chrome (no credentials, no cookies)…");
+  openStage(gameId, { showCached: false });
+  setCardStatus(gameId, "", "Fetching from LinkedIn", true);
+  showNotice("ok", "Opening anonymous incognito session to read the public puzzle board.");
 
   const { data } = await apiJson(`/api/fetch-and-solve/${gameId}`, {
     method: "POST",
@@ -288,14 +331,10 @@ async function openAndFetch(gameId, { force = false } = {}) {
     const source = data.source || "linkedin_live";
     const puzzleText = data.puzzle_text || "";
     state.solutions[gameId] = { source, result: data.result, inputText: puzzleText };
-    if (puzzleText) {
+    if (puzzleText && state.activeGameId === gameId) {
       document.getElementById("ws-input").value = puzzleText;
     }
-    setCardStatus(
-      gameId,
-      "ok",
-      `Live solved in ${data.result.elapsed_ms} ms · Click card to view`
-    );
+    setCardStatus(gameId, "ok", `Solved live in ${data.result.elapsed_ms} ms`);
     showNotice(null, "");
     if (state.activeGameId === gameId) {
       renderSolution(source, data.result);
@@ -303,73 +342,14 @@ async function openAndFetch(gameId, { force = false } = {}) {
     return;
   }
 
-  const msg = data.message || "LinkedIn did not provide a parseable public board.";
-  setCardStatus(gameId, "warn", "Use Screenshot (⌘V), Paste, or Sample.");
+  const msg = data.message || "Could not read a puzzle board from LinkedIn.";
+  setCardStatus(gameId, "warn", "Needs screenshot or paste");
   showNotice("warn", msg);
   setBadges({});
 }
 
-function readFileAsDataUrl(file) {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result || ""));
-    reader.onerror = () => reject(new Error("Could not read image file."));
-    reader.readAsDataURL(file);
-  });
-}
-
-async function handleScreenshotFile(file) {
-  const gameId = state.activeGameId;
-  if (!gameId || !file) return;
-  if (!file.type || !file.type.startsWith("image/")) {
-    showNotice("error", "Please drop or paste an image file (PNG, JPG, WEBP).");
-    return;
-  }
-
-  const dropzone = document.getElementById("shot-dropzone");
-  dropzone.classList.add("busy");
-  showNotice("ok", "Running local macOS Vision OCR in memory (screenshot is not saved)…");
-  try {
-    const dataUrl = await readFileAsDataUrl(file);
-    const { status, data } = await apiJson(`/api/ocr/${gameId}`, {
-      method: "POST",
-      body: JSON.stringify({ image: dataUrl }),
-    });
-    if (status >= 400 || !data.ok) {
-      showNotice("error", data.error || "Screenshot OCR failed.");
-      return;
-    }
-    document.getElementById("ws-input").value = data.extracted_text || "";
-    if (data.auto_solved && data.result) {
-      state.solutions[gameId] = {
-        source: "screenshot",
-        result: data.result,
-        inputText: data.extracted_text || "",
-      };
-      setCardStatus(
-        gameId,
-        "ok",
-        `Screenshot solved in ${data.result.elapsed_ms} ms · Click card to view`
-      );
-      showNotice("ok", data.hint || "Screenshot parsed and solved in memory.");
-      renderSolution("screenshot", data.result);
-    } else {
-      const detail = data.solve_error ? ` (${data.solve_error})` : "";
-      showNotice(
-        "warn",
-        `${data.hint || "Review extracted text and click Solve in Memory."}${detail}`
-      );
-      setCardStatus(gameId, "", "OCR text ready — review & click Solve.");
-    }
-  } catch (err) {
-    showNotice("error", err.message || "Could not process screenshot.");
-  } finally {
-    dropzone.classList.remove("busy");
-  }
-}
-
 async function openAndSolveSample(gameId) {
-  openWorkspace(gameId, { showCached: false });
+  openStage(gameId, { showCached: false });
   const sampleRes = await apiJson(`/api/sample/${gameId}`);
   const sampleText = sampleRes.data.ok ? sampleRes.data.input : "";
   if (sampleText) {
@@ -380,7 +360,7 @@ async function openAndSolveSample(gameId) {
     body: JSON.stringify({ sample: true }),
   });
   if (status >= 400 || !data.ok) {
-    showNotice("error", data.error || "Could not solve sample.");
+    showNotice("error", data.error || "Could not solve the sample puzzle.");
     return;
   }
   state.solutions[gameId] = {
@@ -389,11 +369,7 @@ async function openAndSolveSample(gameId) {
     inputText: sampleText,
   };
   showNotice(null, "");
-  setCardStatus(
-    gameId,
-    "ok",
-    `Sample solved in ${data.result.elapsed_ms} ms · Click card to view`
-  );
+  setCardStatus(gameId, "ok", `Sample solved in ${data.result.elapsed_ms} ms`);
   renderSolution(data.source, data.result);
 }
 
@@ -418,26 +394,70 @@ async function solveCurrentInput() {
       inputText: text,
     };
     showNotice(null, "");
-    setCardStatus(
-      gameId,
-      "ok",
-      `Solved in ${data.result.elapsed_ms} ms · Click card to view`
-    );
+    setCardStatus(gameId, "ok", `Solved in ${data.result.elapsed_ms} ms`);
     renderSolution(data.source, data.result);
   } finally {
     btn.disabled = false;
   }
 }
 
+function readFileAsDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ""));
+    reader.onerror = () => reject(new Error("Could not read image file."));
+    reader.readAsDataURL(file);
+  });
+}
+
+async function handleScreenshotFile(file) {
+  const gameId = state.activeGameId;
+  if (!gameId || !file) return;
+  if (!file.type || !file.type.startsWith("image/")) {
+    showNotice("error", "Choose a PNG, JPG, or WEBP screenshot.");
+    return;
+  }
+
+  const dropzone = document.getElementById("shot-dropzone");
+  dropzone.classList.add("busy");
+  showNotice("ok", "Reading screenshot locally with macOS Vision OCR.");
+  try {
+    const dataUrl = await readFileAsDataUrl(file);
+    const { status, data } = await apiJson(`/api/ocr/${gameId}`, {
+      method: "POST",
+      body: JSON.stringify({ image: dataUrl }),
+    });
+    if (status >= 400 || !data.ok) {
+      showNotice("error", data.error || "Could not read text from that screenshot.");
+      return;
+    }
+    document.getElementById("ws-input").value = data.extracted_text || "";
+    if (data.auto_solved && data.result) {
+      state.solutions[gameId] = {
+        source: "screenshot",
+        result: data.result,
+        inputText: data.extracted_text || "",
+      };
+      setCardStatus(gameId, "ok", `Screenshot solved in ${data.result.elapsed_ms} ms`);
+      showNotice("ok", data.hint || "Screenshot read and solved in memory.");
+      renderSolution("screenshot", data.result);
+    } else {
+      const detail = data.solve_error ? ` (${data.solve_error})` : "";
+      showNotice("warn", `${data.hint || "Check the extracted grid, then click Solve input."}${detail}`);
+      setCardStatus(gameId, "", "Review extracted text");
+    }
+  } catch (err) {
+    showNotice("error", err.message || "Could not process screenshot.");
+  } finally {
+    dropzone.classList.remove("busy");
+  }
+}
+
 function renderSolution(source, result) {
   stopSumbreakTimer();
   document.getElementById("ws-summary").textContent = result.summary || "";
-  document.getElementById("ws-timing").textContent = `Solved in ${result.elapsed_ms} ms`;
-  setBadges({
-    source,
-    verified: result.verified,
-    unique: result.unique,
-  });
+  document.getElementById("ws-timing").textContent = `${result.elapsed_ms} ms`;
+  setBadges({ source, verified: result.verified, unique: result.unique });
 
   const container = document.getElementById("solution-visual");
   container.innerHTML = "";
@@ -471,12 +491,13 @@ function renderQueens(container, data) {
   for (let r = 0; r < n; r++) {
     for (let c = 0; c < n; c++) {
       const label = data.grid[r][c];
+      const borders = [];
+      if (r > 0 && data.grid[r - 1][c] !== label) borders.push("border-top:2px solid #182230");
+      if (c > 0 && data.grid[r][c - 1] !== label) borders.push("border-left:2px solid #182230");
       const cell = el("div", {
         className: "board-cell",
-        style: `background:${regionColors[label]};${
-          r > 0 && data.grid[r - 1][c] !== label ? "border-top:2px solid #262b31;" : ""
-        }${c > 0 && data.grid[r][c - 1] !== label ? "border-left:2px solid #262b31;" : ""}`,
-        title: `Row ${r + 1}, Col ${c + 1} (${label})`,
+        style: `background:${regionColors[label]};${borders.join(";")}`,
+        title: `Row ${r + 1}, Column ${c + 1}`,
       });
       if (queenSet.has(`${r},${c}`)) {
         cell.appendChild(el("span", { className: "queen-crown", text: "♛" }));
@@ -487,10 +508,8 @@ function renderQueens(container, data) {
 
   const coords = el(
     "div",
-    { className: "coord-chip-list" },
-    data.queens.map(([r, c]) =>
-      el("span", { className: "coord-chip", text: `(${r + 1}, ${c + 1})` })
-    )
+    { className: "chip-list" },
+    data.queens.map(([r, c]) => el("span", { className: "chip", text: `${r + 1}, ${c + 1}` }))
   );
   container.appendChild(board);
   container.appendChild(coords);
@@ -511,11 +530,8 @@ function renderZip(container, data) {
   const wallRight = new Set();
   const wallBottom = new Set();
   for (const [[r1, c1], [r2, c2]] of walls) {
-    if (r1 === r2) {
-      wallRight.add(`${r1},${Math.min(c1, c2)}`);
-    } else {
-      wallBottom.add(`${Math.min(r1, r2)},${c1}`);
-    }
+    if (r1 === r2) wallRight.add(`${r1},${Math.min(c1, c2)}`);
+    else wallBottom.add(`${Math.min(r1, r2)},${c1}`);
   }
 
   const wrap = el("div", { className: "svg-board-wrap" });
@@ -528,8 +544,8 @@ function renderZip(container, data) {
     for (let c = 0; c < cols; c++) {
       const key = `${r},${c}`;
       const styles = [`width:${cellSize}px`, `height:${cellSize}px`];
-      if (wallRight.has(key)) styles.push("border-right:4px solid #111827");
-      if (wallBottom.has(key)) styles.push("border-bottom:4px solid #111827");
+      if (wallRight.has(key)) styles.push("border-right:4px solid #101828");
+      if (wallBottom.has(key)) styles.push("border-bottom:4px solid #101828");
       const cell = el("div", { className: "board-cell", style: styles.join(";") });
       if (key in waypointMap) {
         cell.appendChild(el("span", { className: "zip-badge", text: waypointMap[key] }));
@@ -551,12 +567,16 @@ function renderZip(container, data) {
     .map(([r, c]) => `${c * cellSize + cellSize / 2},${r * cellSize + cellSize / 2}`)
     .join(" ");
   const poly = document.createElementNS(svgNS, "polyline");
+  const totalLen = Math.max(100, (path.length - 1) * cellSize);
   poly.setAttribute("points", points);
   poly.setAttribute("fill", "none");
-  poly.setAttribute("stroke", "rgba(10, 102, 194, 0.55)");
+  poly.setAttribute("stroke", "rgba(0, 102, 255, 0.5)");
   poly.setAttribute("stroke-width", String(Math.max(8, cellSize * 0.28)));
   poly.setAttribute("stroke-linecap", "round");
   poly.setAttribute("stroke-linejoin", "round");
+  poly.setAttribute("class", "path-draw");
+  poly.style.strokeDasharray = String(totalLen);
+  poly.style.setProperty("--path-len", String(totalLen));
   svg.appendChild(poly);
 
   wrap.appendChild(board);
@@ -575,15 +595,13 @@ function renderMiniSudoku(container, data) {
       const classes = [
         "board-cell",
         "sudoku-cell",
-        isClue ? "clue" : "solved",
+        isClue ? "clue" : "",
         c === 2 ? "box-right" : "",
         r === 1 || r === 3 ? "box-bottom" : "",
       ]
         .filter(Boolean)
         .join(" ");
-      board.appendChild(
-        el("div", { className: classes, text: String(data.solution[r][c]) })
-      );
+      board.appendChild(el("div", { className: classes, text: String(data.solution[r][c]) }));
     }
   }
   container.appendChild(board);
@@ -613,8 +631,8 @@ function renderPatches(container, data) {
     for (let c = 0; c < cols; c++) {
       const id = owner[r][c];
       const styles = [`background:${PASTEL_PALETTE[id % PASTEL_PALETTE.length]}`];
-      if (r > 0 && owner[r - 1][c] !== id) styles.push("border-top:2.5px solid #262b31");
-      if (c > 0 && owner[r][c - 1] !== id) styles.push("border-left:2.5px solid #262b31");
+      if (r > 0 && owner[r - 1][c] !== id) styles.push("border-top:2.5px solid #182230");
+      if (c > 0 && owner[r][c - 1] !== id) styles.push("border-left:2.5px solid #182230");
       const cell = el("div", { className: "board-cell", style: styles.join(";") });
       const key = `${r},${c}`;
       if (key in clueAt) {
@@ -626,14 +644,14 @@ function renderPatches(container, data) {
 
   const legend = el(
     "div",
-    { className: "patch-legend" },
+    { className: "chip-list" },
     rects.map((rect, idx) =>
       el("span", {
-        className: "coord-chip",
-        style: `background:${PASTEL_PALETTE[idx % PASTEL_PALETTE.length]};border-color:rgba(0,0,0,.2)`,
-        text: `${rect.area == null ? "?" : rect.area}${shapeCode[rect.shape] || ""} · ${
-          rect.height
-        }×${rect.width} @ (${rect.r0 + 1},${rect.c0 + 1})`,
+        className: "chip",
+        style: `background:${PASTEL_PALETTE[idx % PASTEL_PALETTE.length]};color:#101828;border-color:rgba(16,24,40,.14)`,
+        text: `${rect.area == null ? "?" : rect.area}${shapeCode[rect.shape] || ""} ${rect.height}×${
+          rect.width
+        } (${rect.r0 + 1}, ${rect.c0 + 1})`,
       })
     )
   );
@@ -685,13 +703,17 @@ function renderWend(container, data) {
       .map(([r, c]) => `${c * cellSize + cellSize / 2},${r * cellSize + cellSize / 2}`)
       .join(" ");
     const poly = document.createElementNS(svgNS, "polyline");
+    const len = Math.max(80, (w.path.length - 1) * cellSize);
     poly.setAttribute("points", pts);
     poly.setAttribute("fill", "none");
     poly.setAttribute("stroke", color);
-    poly.setAttribute("stroke-opacity", "0.35");
+    poly.setAttribute("stroke-opacity", "0.34");
     poly.setAttribute("stroke-width", String(Math.max(10, cellSize * 0.34)));
     poly.setAttribute("stroke-linecap", "round");
     poly.setAttribute("stroke-linejoin", "round");
+    poly.setAttribute("class", "path-draw");
+    poly.style.strokeDasharray = String(len);
+    poly.style.setProperty("--path-len", String(len));
     svg.appendChild(poly);
   });
 
@@ -700,14 +722,14 @@ function renderWend(container, data) {
 
   const list = el(
     "div",
-    { className: "wend-word-list" },
+    { className: "chip-list" },
     words.map((w, idx) =>
       el("span", {
         className: "wend-word-pill",
         style: `background:${PASTEL_PALETTE[idx % PASTEL_PALETTE.length]};border-color:${
           PATH_PALETTE[idx % PATH_PALETTE.length]
         }`,
-        text: `${idx + 1}. ${w.word} (${w.length})`,
+        text: `${w.word} (${w.length})`,
       })
     )
   );
@@ -720,16 +742,24 @@ function renderSumbreak(container, data) {
   const maxStep = data.steps.length - 1;
 
   const finalBanner = el("div", {
-    className: "sb-final-banner",
-    text: `Best final value: ${data.final_value} at (${data.final_pos[0] + 1}, ${
+    className: "sb-final-pill",
+    text: `Best result: ${data.final_value} at row ${data.final_pos[0] + 1}, col ${
       data.final_pos[1] + 1
-    })`,
+    }`,
   });
   const boardWrap = el("div");
-  const moveLabel = el("div", { className: "sb-move-label" });
-  const prevBtn = el("button", { className: "btn btn-sm btn-ghost", type: "button", text: "← Prev" });
-  const playBtn = el("button", { className: "btn btn-sm btn-secondary", type: "button", text: "Play" });
-  const nextBtn = el("button", { className: "btn btn-sm btn-ghost", type: "button", text: "Next →" });
+  const moveLabel = el("div", { className: "sb-move-readout" });
+  const scrubber = el("input", {
+    className: "sb-scrubber",
+    type: "range",
+    min: "0",
+    max: String(maxStep),
+    value: "0",
+    "aria-label": "Step scrubber",
+  });
+  const prevBtn = el("button", { className: "btn btn-sm btn-quiet", type: "button", text: "Prev" });
+  const playBtn = el("button", { className: "btn btn-sm btn-primary", type: "button", text: "Play" });
+  const nextBtn = el("button", { className: "btn btn-sm btn-quiet", type: "button", text: "Next" });
   const stepCounter = el("span", { className: "timing" });
 
   function draw() {
@@ -753,21 +783,28 @@ function renderSumbreak(container, data) {
     }
     boardWrap.innerHTML = "";
     boardWrap.appendChild(board);
+    scrubber.value = String(current);
 
     if (nextMove) {
-      moveLabel.textContent = `Next: drag ${nextMove.src_label} (${nextMove.from[0] + 1},${
+      moveLabel.textContent = `Move ${nextMove.src_label} (${nextMove.from[0] + 1}, ${
         nextMove.from[1] + 1
-      }) → ${nextMove.tgt_label} (${nextMove.to[0] + 1},${nextMove.to[1] + 1}) = ${
+      }) onto ${nextMove.tgt_label} (${nextMove.to[0] + 1}, ${nextMove.to[1] + 1}) = ${
         nextMove.result
       }`;
     } else {
-      moveLabel.textContent = `Done! Single tile remaining: ${data.final_value}`;
+      moveLabel.textContent = `Finished with a single tile: ${data.final_value}`;
     }
-    stepCounter.textContent = `Step ${current} / ${maxStep}`;
+    stepCounter.textContent = `${current} / ${maxStep}`;
     prevBtn.disabled = current === 0;
     nextBtn.disabled = current === maxStep;
   }
 
+  scrubber.addEventListener("input", () => {
+    stopSumbreakTimer();
+    playBtn.textContent = "Play";
+    current = Number(scrubber.value);
+    draw();
+  });
   prevBtn.addEventListener("click", () => {
     stopSumbreakTimer();
     playBtn.textContent = "Play";
@@ -801,37 +838,35 @@ function renderSumbreak(container, data) {
         stopSumbreakTimer();
         playBtn.textContent = "Play";
       }
-    }, 850);
+    }, 800);
   });
 
   container.appendChild(finalBanner);
   container.appendChild(boardWrap);
   container.appendChild(moveLabel);
+  container.appendChild(scrubber);
   container.appendChild(
     el("div", { className: "sb-controls" }, [prevBtn, playBtn, nextBtn, stepCounter])
   );
   draw();
 }
 
-async function checkAllSixLive() {
+async function fetchAllSix() {
   const btn = document.getElementById("fetch-all-btn");
   btn.disabled = true;
+  btn.textContent = "Fetching...";
   try {
     state.games.forEach((g) => {
       const cached = state.solutions[g.id];
       if (!cached || cached.source !== "linkedin_live") {
-        setCardStatus(g.id, "", "Checking LinkedIn…");
+        setCardStatus(g.id, "", "Fetching from LinkedIn", true);
       }
     });
     await Promise.all(
       state.games.map(async (g) => {
         const cached = state.solutions[g.id];
         if (cached && cached.source === "linkedin_live") {
-          setCardStatus(
-            g.id,
-            "ok",
-            `Live solved (in memory, ${cached.result.elapsed_ms} ms) · Click card to view`
-          );
+          setCardStatus(g.id, "ok", `Solved live in ${cached.result.elapsed_ms} ms`);
           return;
         }
         const { data } = await apiJson(`/api/fetch-and-solve/${g.id}`, {
@@ -842,38 +877,45 @@ async function checkAllSixLive() {
           const source = data.source || "linkedin_live";
           const puzzleText = data.puzzle_text || "";
           state.solutions[g.id] = { source, result: data.result, inputText: puzzleText };
-          setCardStatus(
-            g.id,
-            "ok",
-            `Live solved in ${data.result.elapsed_ms} ms · Click card to view`
-          );
+          setCardStatus(g.id, "ok", `Solved live in ${data.result.elapsed_ms} ms`);
           if (state.activeGameId === g.id) {
             if (puzzleText) document.getElementById("ws-input").value = puzzleText;
             showNotice(null, "");
             renderSolution(source, data.result);
           }
         } else {
-          setCardStatus(g.id, "warn", "Live fetch requires manual paste or sample.");
+          setCardStatus(g.id, "warn", "Needs screenshot or paste");
         }
       })
     );
   } finally {
     btn.disabled = false;
+    btn.textContent = "Fetch all six";
   }
 }
 
+function closeStage() {
+  stopSumbreakTimer();
+  state.activeGameId = null;
+  document.getElementById("stage").classList.add("hidden");
+  renderGamesGrid();
+}
+
 async function init() {
+  const prefersDark =
+    window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+  applyTheme(prefersDark ? "dark" : "light");
+
   const { data } = await apiJson("/api/games");
   state.games = data.games || [];
+  updateProgress();
   renderGamesGrid();
 
-  document.getElementById("fetch-all-btn").addEventListener("click", checkAllSixLive);
-  document.getElementById("ws-close-btn").addEventListener("click", () => {
-    stopSumbreakTimer();
-    state.activeGameId = null;
-    document.getElementById("workspace").classList.add("hidden");
-    renderGamesGrid();
+  document.getElementById("theme-toggle").addEventListener("click", () => {
+    applyTheme(state.theme === "dark" ? "light" : "dark");
   });
+  document.getElementById("fetch-all-btn").addEventListener("click", fetchAllSix);
+  document.getElementById("ws-close-btn").addEventListener("click", closeStage);
   document.getElementById("ws-fetch-btn").addEventListener("click", () => {
     if (state.activeGameId) openAndFetch(state.activeGameId, { force: true });
   });
@@ -885,6 +927,12 @@ async function init() {
     showNotice(null, "");
   });
   document.getElementById("ws-solve-btn").addEventListener("click", solveCurrentInput);
+
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && state.activeGameId) {
+      closeStage();
+    }
+  });
 
   const dropzone = document.getElementById("shot-dropzone");
   const fileInput = document.getElementById("shot-file-input");
