@@ -37,7 +37,7 @@ jobs:
           python-version: "3.11"
 
       - name: Delete snapshots older than 365 days and refresh index
-        run: python web/prune_history.py --data-dir _snapshots --days 365
+        run: python -m scripts.prune_history --data-dir _snapshots --days 365
 
       - name: Commit pruned history to snapshots branch if changed
         id: commit_check
@@ -57,7 +57,7 @@ jobs:
 
       - name: Build read-only Pages site
         if: steps.commit_check.outputs.changed == 'true'
-        run: python web/run.py --profile static --build-only --data-dir _snapshots
+        run: python cli.py --profile static --build-only --data-dir _snapshots
 
       - name: Configure GitHub Pages
         if: steps.commit_check.outputs.changed == 'true'
