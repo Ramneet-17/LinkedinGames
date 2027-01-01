@@ -52,7 +52,7 @@ LinkedinGames/
 ├── frontend/          # Vite, TypeScript profiles, shared UI and renderers
 ├── scripts/           # Snapshot generation, retention and Pages packaging
 ├── tests/             # API, parser contracts, fixtures and profile integration
-├── cli.py             # Profile launcher
+├── cli.py             # Compatibility launcher for Pages workflows
 ├── pyproject.toml
 ├── uv.lock
 └── .github/workflows/
@@ -75,7 +75,7 @@ Install [uv](https://docs.astral.sh/uv/), then run these commands from the repos
 ```bash
 uv sync --locked
 npm --prefix frontend ci --ignore-scripts
-uv run --locked python cli.py --profile local
+uv run desk run --profile local
 ```
 
 Open `http://127.0.0.1:8000` (interactive OpenAPI docs at `http://127.0.0.1:8000/docs`).
@@ -92,7 +92,7 @@ uv run --locked uvicorn backend.main:app --reload
 To change the local port, run
 
 ```bash
-uv run --locked python cli.py --profile local --port 8080
+uv run desk run --profile local --port 8080
 ```
 
 ### API Overview
@@ -114,7 +114,7 @@ uv run --locked python cli.py --profile local --port 8080
 Run the Quick Start setup first. Start FastAPI on port 8000 in one terminal.
 
 ```bash
-uv run --locked python cli.py --profile local
+uv run desk run --profile local
 ```
 
 In a second terminal, run the following from the repository root.
@@ -135,6 +135,16 @@ Open http://127.0.0.1:4173 to preview `dist/local/`. The build runs `npm run typ
 
 Vite builds each profile into its own directory. FastAPI serves the compiled HTML and hashed assets in `dist/local/`. The static build excludes editor controls and the local entry before bundling. Use the static CLI below to include snapshot data in `dist/pages/`. Publish only that directory.
 
+## Project checks
+
+Run `uv run desk --help` for the command list. For a full check before a PR, use
+
+```bash
+uv run --locked desk verify
+```
+
+This checks the lockfile and frontend types, then runs the complete test suite. The integration tests build both profiles in temporary directories so verification leaves `dist/` untouched. The outer `--locked` prevents uv from refreshing a stale lock before verification.
+
 ## Running Tests
 
 Install the frontend dependencies first to include the profile builds and the TypeScript contract test. It checks the seven solvers, local API responses and snapshot formats against `frontend/src/types/`. Without Node and the frontend dependencies, Python skips the frontend integration and type checks.
@@ -142,7 +152,7 @@ Install the frontend dependencies first to include the profile builds and the Ty
 Run all standalone solver suites, web API tests, and contract tests:
 
 ```bash
-uv run --locked python -m unittest discover -v
+uv run desk test -v
 ```
 
 ## GitHub Actions & Static Pages (1-Year History)
@@ -162,16 +172,17 @@ Both workflows use the static profile. It packages only the viewer, shared rende
 
 ### Run profiles
 
-Run one command from the repository root after installing dependencies.
+Run these commands from the repository root after setup. The existing `python cli.py --profile ...` and `--build-only` flags still work for scripts and Pages workflows.
 
 | Command | Result |
 | --- | --- |
-| `uv run --locked python cli.py --profile local` | Open http://127.0.0.1:8000 for live fetching, samples and manual solving. Choose **Sample** to load an editable example, change it and select **Solve input**. |
-| `uv run --locked python cli.py --profile local --build-only` | Compile the local editor to `dist/local/` without starting FastAPI. |
-| `uv run --locked python cli.py --profile static` | Open http://127.0.0.1:8090 to preview read-only sample solutions. |
-| `uv run --locked python cli.py --profile static --data-dir _snapshots --build-only` | Build Pages from an existing archive with `index.json` and `history/`. |
+| `uv run desk run --profile local` | Open http://127.0.0.1:8000 for live fetching, samples and manual solving. Choose **Sample** to load an editable example, change it and select **Solve input**. |
+| `uv run desk build --profile local` | Compile the local editor to `dist/local/` without starting FastAPI. |
+| `uv run desk run --profile static` | Open http://127.0.0.1:8090 to preview read-only sample solutions. |
+| `uv run desk build --profile static` | Build a read-only sample archive in `dist/pages/`. |
+| `uv run desk build --profile static --data-dir _snapshots` | Build Pages from an existing archive with `index.json` and `history/`. |
 
-The static profile replaces `dist/pages/` on each build. Omit `--build-only` to preview a real archive. The calendar, solution playback and answer copying work without a solver API.
+The static profile replaces `dist/pages/` on each build. Replace `build` with `run` to preview a real archive. The calendar, solution playback and answer copying work without a solver API.
 
 Check all frontend modules with `npm --prefix frontend run typecheck`.
 

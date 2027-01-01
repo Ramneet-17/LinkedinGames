@@ -6,12 +6,12 @@
 
 From the repository root, run `uv sync --locked` and `npm --prefix frontend ci --ignore-scripts` with Node.js 22.12 or newer. Both profiles compile their TypeScript entry points through Vite before serving.
 
-Use `uv run --locked python cli.py --profile static` for a read-only preview at http://127.0.0.1:8090. It uses samples unless you supply an archive with `--data-dir`. Add `--build-only` to generate `dist/pages/` without serving it.
+Use `uv run desk run --profile static` for a read-only preview at http://127.0.0.1:8090. It uses samples unless you supply an archive with `--data-dir`. Use `uv run desk build --profile static` to generate `dist/pages/` without serving it.
 
 ## Start the Local Server
 
 ```bash
-uv run --locked python cli.py --profile local
+uv run desk run --profile local
 ```
 
 Or with auto-reload during development:
@@ -26,7 +26,7 @@ Open `http://127.0.0.1:8000` (interactive OpenAPI docs at `http://127.0.0.1:8000
 To change the port, run
 
 ```bash
-uv run --locked python cli.py --profile local --port 8080
+uv run desk run --profile local --port 8080
 ```
 
 ## Zero-Storage & Incognito Guarantee
@@ -67,5 +67,5 @@ All **7 playable games** fetch **live today's boards** inside a throwaway incogn
 ## Tests
 
 ```bash
-uv run --locked python -m unittest discover -s tests -v
+uv run desk test -v
 ```
