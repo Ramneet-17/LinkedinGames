@@ -133,6 +133,23 @@ body {
   transition: transform 0.12s ease, border-color 0.12s ease;
 }
 
+.game-card.clickable {
+  cursor: pointer;
+}
+
+.game-card.clickable:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.game-card.solved {
+  border-color: #9ad3b0;
+}
+
+.card-solved-pill {
+  flex-shrink: 0;
+}
+
 .game-card:hover {
   transform: translateY(-1px);
   border-color: #bcc5d0;

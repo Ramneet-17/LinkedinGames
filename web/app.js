@@ -40,6 +40,7 @@ const state = {
   games: [],
   activeGameId: null,
   cardStatus: {},
+  solutions: {}, // In-memory only (cleared on reload/close; never written to disk or storage)
   sbTimer: null,
 };
 
@@ -95,6 +96,7 @@ function renderGamesGrid() {
   grid.innerHTML = "";
   for (const game of state.games) {
     const isActive = state.activeGameId === game.id;
+    const cached = state.solutions[game.id];
     const status = state.cardStatus[game.id];
 
     const statusNode = status
@@ -106,7 +108,23 @@ function renderGamesGrid() {
 
     const card = el(
       "article",
-      { className: `game-card${isActive ? " active" : ""}` },
+      {
+        className: `game-card clickable${isActive ? " active" : ""}${
+          cached ? " solved" : ""
+        }`,
+        role: "button",
+        tabindex: "0",
+        "aria-label": cached
+          ? `Open saved in-memory solution for ${game.name}`
+          : `Open ${game.name}`,
+        onClick: () => openWorkspace(game.id, { showCached: true }),
+        onKeydown: (e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            openWorkspace(game.id, { showCached: true });
+          }
+        },
+      },
       [
         el("div", { className: "card-head" }, [
           el("div", {
@@ -118,26 +136,44 @@ function renderGamesGrid() {
             el("h3", { text: game.name }),
             el("p", { text: game.tagline }),
           ]),
+          cached
+            ? el("span", {
+                className: "pill pill-ok card-solved-pill",
+                text: "View ✓",
+              })
+            : null,
         ]),
         statusNode,
         el("div", { className: "card-actions" }, [
           el("button", {
             className: "btn btn-sm btn-primary",
             type: "button",
-            text: "Fetch & Solve",
-            onClick: () => openAndFetch(game.id),
+            text:
+              cached && cached.source === "linkedin_live"
+                ? "View Solution"
+                : "Fetch & Solve",
+            onClick: (e) => {
+              e.stopPropagation();
+              openAndFetch(game.id);
+            },
           }),
           el("button", {
             className: "btn btn-sm btn-secondary",
             type: "button",
             text: "Solve Sample",
-            onClick: () => openAndSolveSample(game.id),
+            onClick: (e) => {
+              e.stopPropagation();
+              openAndSolveSample(game.id);
+            },
           }),
           el("button", {
             className: "btn btn-sm btn-ghost",
             type: "button",
             text: "Paste Board",
-            onClick: () => openWorkspace(game.id, { focusInput: true }),
+            onClick: (e) => {
+              e.stopPropagation();
+              openWorkspace(game.id, { focusInput: true, showCached: true });
+            },
           }),
         ]),
       ]
@@ -195,7 +231,7 @@ function setBadges({ source, verified, unique } = {}) {
   }
 }
 
-function openWorkspace(gameId, { focusInput = false } = {}) {
+function openWorkspace(gameId, { focusInput = false, showCached = true } = {}) {
   stopSumbreakTimer();
   const game = getGame(gameId);
   if (!game) return;
@@ -207,7 +243,14 @@ function openWorkspace(gameId, { focusInput = false } = {}) {
   document.getElementById("ws-hint").textContent = game.input_hint;
   document.getElementById("ws-linkedin-link").href = game.url;
 
-  if (changed) {
+  const cached = state.solutions[gameId];
+  if (showCached && cached) {
+    if (changed || cached.inputText !== undefined) {
+      document.getElementById("ws-input").value = cached.inputText || "";
+    }
+    showNotice(null, "");
+    renderSolution(cached.source, cached.result);
+  } else if (changed) {
     document.getElementById("ws-input").value = "";
     document.getElementById("ws-summary").textContent = "";
     document.getElementById("ws-timing").textContent = "";
@@ -224,10 +267,16 @@ function openWorkspace(gameId, { focusInput = false } = {}) {
   }
 }
 
-async function openAndFetch(gameId) {
-  openWorkspace(gameId);
-  setCardStatus(gameId, "", "Checking LinkedIn public page…");
-  showNotice("ok", "Attempting unauthenticated public fetch from LinkedIn…");
+async function openAndFetch(gameId, { force = false } = {}) {
+  const cached = state.solutions[gameId];
+  if (!force && cached && cached.source === "linkedin_live") {
+    openWorkspace(gameId, { showCached: true });
+    return;
+  }
+
+  openWorkspace(gameId, { showCached: false });
+  setCardStatus(gameId, "", "Fetching live board in incognito Chrome…");
+  showNotice("ok", "Fetching live public board in incognito Chrome (no credentials, no cookies)…");
 
   const { data } = await apiJson(`/api/fetch-and-solve/${gameId}`, {
     method: "POST",
@@ -235,23 +284,32 @@ async function openAndFetch(gameId) {
   });
 
   if (data.ok && data.result) {
-    setCardStatus(gameId, "ok", "Fetched live & solved.");
+    const source = data.source || "linkedin_live";
+    state.solutions[gameId] = { source, result: data.result, inputText: "" };
+    setCardStatus(
+      gameId,
+      "ok",
+      `Live solved in ${data.result.elapsed_ms} ms · Click card to view`
+    );
     showNotice(null, "");
-    renderSolution(data.source || "linkedin_live", data.result);
+    if (state.activeGameId === gameId) {
+      renderSolution(source, data.result);
+    }
     return;
   }
 
   const msg = data.message || "LinkedIn did not provide a parseable public board.";
-  setCardStatus(gameId, "warn", "Live fetch blocked / JS-only. Use Paste or Sample.");
+  setCardStatus(gameId, "warn", "Live fetch requires manual paste or sample.");
   showNotice("warn", msg);
   setBadges({});
 }
 
 async function openAndSolveSample(gameId) {
-  openWorkspace(gameId);
+  openWorkspace(gameId, { showCached: false });
   const sampleRes = await apiJson(`/api/sample/${gameId}`);
-  if (sampleRes.data.ok) {
-    document.getElementById("ws-input").value = sampleRes.data.input;
+  const sampleText = sampleRes.data.ok ? sampleRes.data.input : "";
+  if (sampleText) {
+    document.getElementById("ws-input").value = sampleText;
   }
   const { status, data } = await apiJson(`/api/solve/${gameId}`, {
     method: "POST",
@@ -261,8 +319,17 @@ async function openAndSolveSample(gameId) {
     showNotice("error", data.error || "Could not solve sample.");
     return;
   }
+  state.solutions[gameId] = {
+    source: data.source,
+    result: data.result,
+    inputText: sampleText,
+  };
   showNotice(null, "");
-  setCardStatus(gameId, "ok", `Sample solved in ${data.result.elapsed_ms} ms.`);
+  setCardStatus(
+    gameId,
+    "ok",
+    `Sample solved in ${data.result.elapsed_ms} ms · Click card to view`
+  );
   renderSolution(data.source, data.result);
 }
 
@@ -281,8 +348,17 @@ async function solveCurrentInput() {
       showNotice("error", data.error || "Invalid puzzle input.");
       return;
     }
+    state.solutions[gameId] = {
+      source: data.source,
+      result: data.result,
+      inputText: text,
+    };
     showNotice(null, "");
-    setCardStatus(gameId, "ok", `Solved in ${data.result.elapsed_ms} ms.`);
+    setCardStatus(
+      gameId,
+      "ok",
+      `Solved in ${data.result.elapsed_ms} ms · Click card to view`
+    );
     renderSolution(data.source, data.result);
   } finally {
     btn.disabled = false;
@@ -676,15 +752,39 @@ async function checkAllSixLive() {
   const btn = document.getElementById("fetch-all-btn");
   btn.disabled = true;
   try {
-    state.games.forEach((g) => setCardStatus(g.id, "", "Checking LinkedIn…"));
+    state.games.forEach((g) => {
+      const cached = state.solutions[g.id];
+      if (!cached || cached.source !== "linkedin_live") {
+        setCardStatus(g.id, "", "Checking LinkedIn…");
+      }
+    });
     await Promise.all(
       state.games.map(async (g) => {
+        const cached = state.solutions[g.id];
+        if (cached && cached.source === "linkedin_live") {
+          setCardStatus(
+            g.id,
+            "ok",
+            `Live solved (in memory, ${cached.result.elapsed_ms} ms) · Click card to view`
+          );
+          return;
+        }
         const { data } = await apiJson(`/api/fetch-and-solve/${g.id}`, {
           method: "POST",
           body: JSON.stringify({}),
         });
         if (data.ok && data.result) {
-          setCardStatus(g.id, "ok", `Live solved in ${data.result.elapsed_ms} ms.`);
+          const source = data.source || "linkedin_live";
+          state.solutions[g.id] = { source, result: data.result, inputText: "" };
+          setCardStatus(
+            g.id,
+            "ok",
+            `Live solved in ${data.result.elapsed_ms} ms · Click card to view`
+          );
+          if (state.activeGameId === g.id) {
+            showNotice(null, "");
+            renderSolution(source, data.result);
+          }
         } else {
           setCardStatus(g.id, "warn", "Live fetch requires manual paste or sample.");
         }
@@ -708,7 +808,7 @@ async function init() {
     renderGamesGrid();
   });
   document.getElementById("ws-fetch-btn").addEventListener("click", () => {
-    if (state.activeGameId) openAndFetch(state.activeGameId);
+    if (state.activeGameId) openAndFetch(state.activeGameId, { force: true });
   });
   document.getElementById("ws-sample-btn").addEventListener("click", () => {
     if (state.activeGameId) openAndSolveSample(state.activeGameId);
