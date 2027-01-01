@@ -22,13 +22,15 @@ from backend.services.solver_bridge import (
     _read_sample_text,
     solve_game,
 )
+from scripts.build_frontend import LOCAL
 
-STATIC_DIR = Path(__file__).resolve().parents[1] / "frontend"
 MAX_BODY_BYTES = 512 * 1024
 
 
 def create_app(
     fetcher: Callable[[str], Dict[str, Any]] = fetch_linkedin_puzzle,
+    *,
+    static_dir: Path = LOCAL,
 ) -> FastAPI:
     """Create the stateless FastAPI application bound to `fetcher`."""
     fastapi_app = FastAPI(
@@ -62,7 +64,7 @@ def create_app(
         return response
 
     def _serve_asset(rel_path: str, media_type: str) -> Any:
-        static_root = STATIC_DIR.resolve()
+        static_root = static_dir.resolve()
         file_path = (static_root / rel_path).resolve()
         if static_root not in file_path.parents or not file_path.is_file():
             return JSONResponse({"ok": False, "error": "Not found"}, status_code=404)
@@ -73,35 +75,16 @@ def create_app(
     async def index_page() -> Any:
         return _serve_asset("index.html", "text/html; charset=utf-8")
 
-    @fastapi_app.get("/styles.css", include_in_schema=False)
-    async def styles_asset() -> Any:
-        return _serve_asset("styles.css", "text/css; charset=utf-8")
-
-    @fastapi_app.get("/favicon.svg", include_in_schema=False)
-    async def favicon_asset() -> Any:
-        return _serve_asset("favicon.svg", "image/svg+xml")
-
-    @fastapi_app.get("/local.js", include_in_schema=False)
-    async def local_asset() -> Any:
-        return _serve_asset("local.js", "application/javascript; charset=utf-8")
-
-    @fastapi_app.get("/app.js", include_in_schema=False)
-    async def script_asset() -> Any:
-        return _serve_asset("app.js", "application/javascript; charset=utf-8")
-
-    @fastapi_app.get("/shared.js", include_in_schema=False)
-    async def shared_asset() -> Any:
-        return _serve_asset("shared.js", "application/javascript; charset=utf-8")
-
-    @fastapi_app.get("/calendar.js", include_in_schema=False)
-    async def calendar_asset() -> Any:
-        return _serve_asset("calendar.js", "application/javascript; charset=utf-8")
-
-    @fastapi_app.get("/renderers/{module_name}.js", include_in_schema=False)
-    async def renderer_asset(module_name: str) -> Any:
-        return _serve_asset(
-            f"renderers/{module_name}.js", "application/javascript; charset=utf-8"
-        )
+    @fastapi_app.get("/assets/{name}", include_in_schema=False)
+    async def asset(name: str) -> Any:
+        media_type = {
+            ".js": "application/javascript",
+            ".css": "text/css",
+            ".svg": "image/svg+xml",
+        }.get(Path(name).suffix)
+        if media_type is None:
+            return JSONResponse({"ok": False, "error": "Not found"}, status_code=404)
+        return _serve_asset(f"assets/{name}", media_type)
 
     @fastapi_app.get("/api/health")
     async def health_check() -> Dict[str, Any]:

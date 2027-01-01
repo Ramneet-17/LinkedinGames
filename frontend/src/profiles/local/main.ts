@@ -1,11 +1,13 @@
-import { byId, requireElement, el } from "./shared.js";
+import type { ApiArguments, ApiResponses } from "../../types/api";
+import type { PlayableGame } from "../../types/games";
+import type { Game, Solution, CardStatus } from "../../types/app";
+import { byId, requireElement, el } from "../../../shared.js";
 import {
   state, init, openStage, closeStage, showNotice, setBadges, renderSolution,
   playableGames, updateProgress, renderGamesGrid, renderStageTabs, hydrateEntries,
-} from "./app.js";
+} from "../../../app.js";
 
-/** @param {boolean} open */
-function setInspectorOpen(open) {
+function setInspectorOpen(open: boolean) {
   state.inspectorOpen = open;
   const body = byId("stage-body");
   const aside = byId("inspector");
@@ -23,13 +25,7 @@ function setInspectorOpen(open) {
   }
 }
 
-/**
- * @template {keyof import("./src/types/api").ApiResponses} K
- * @param {K} route
- * @param {import("./src/types/api").ApiArguments[K]} args
- * @returns {Promise<import("./src/types/api").ApiResponses[K]>}
- */
-async function apiJson(route, ...args) {
+async function apiJson<K extends keyof ApiResponses>(route: K, ...args: ApiArguments[K]): Promise<ApiResponses[K]> {
   const [game, option] = args;
   const force = route === "fetch" && option === true;
   const payload = route === "solve" ? option : undefined;
@@ -51,36 +47,28 @@ async function apiJson(route, ...args) {
   return data;
 }
 
-/** @param {number} bytes */
-function formatBytes(bytes) {
+function formatBytes(bytes: number) {
   const n = Number(bytes) || 0;
   if (n < 1024) return `${n} B`;
   if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
   return `${(n / (1024 * 1024)).toFixed(2)} MB`;
 }
 
-/** @param {number} bytes */
-function updateRamUsage(bytes) {
+function updateRamUsage(bytes: number) {
   const label = byId("ram-usage-label");
   if (typeof bytes === "number" && Number.isFinite(bytes)) {
     label.textContent = `RAM only (${formatBytes(bytes)})`;
   }
 }
 
-/**
- * @param {import("./src/types/games").PlayableGame} gameId
- * @param {import("./src/types/app").CardStatus["kind"]} kind
- * @param {string} text
- */
-function setCardStatus(gameId, kind, text, loading = false) {
+function setCardStatus(gameId: PlayableGame, kind: CardStatus["kind"], text: string, loading = false) {
   state.cardStatus[gameId] = { kind, text, loading };
   updateProgress();
   renderGamesGrid();
   renderStageTabs();
 }
 
-/** @param {import("./src/types/games").PlayableGame} gameId */
-async function openAndFetch(gameId, { force = false } = {}) {
+async function openAndFetch(gameId: PlayableGame, { force = false } = {}) {
   const cached = state.solutions[gameId];
   if (!force && cached && cached.source === "linkedin_live") {
     openStage(gameId, { showCached: true });
@@ -118,8 +106,7 @@ async function openAndFetch(gameId, { force = false } = {}) {
   setInspectorOpen(true);
 }
 
-/** @param {import("./src/types/games").PlayableGame} gameId */
-async function openAndSolveSample(gameId) {
+async function openAndSolveSample(gameId: PlayableGame) {
   openStage(gameId, { showCached: false });
   const sampleRes = await apiJson("sample", gameId);
   if (state.activeGameId !== gameId) return;
@@ -224,8 +211,7 @@ async function clearServerCache() {
   }
 }
 
-/** @type {import("./src/types/app").Profile["cardActions"]} */
-function cardActions(game, cached, isLoading) {
+function cardActions(game: Game, cached: Solution | undefined, isLoading: boolean) {
   return [
     el("button", {
         className: `btn btn-sm ${cached ? "btn-quiet" : "btn-primary"}`,
@@ -299,8 +285,7 @@ async function load() {
   hydrateEntries(cache.entries);
 }
 
-/** @type {NonNullable<import("./src/types/app").Profile["prepareBoard"]>} */
-function prepareBoard(game, cached, focusInput) {
+function prepareBoard(game: Game, cached: Solution | undefined, focusInput: boolean) {
   byId("ws-hint").textContent = game.input_hint;
   requireElement("#ws-input", HTMLTextAreaElement).value = cached?.inputText || "";
   setInspectorOpen(focusInput);

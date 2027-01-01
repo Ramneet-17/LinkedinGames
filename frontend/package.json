@@ -8,8 +8,9 @@
   "scripts": {
     "dev": "vite",
     "typecheck": "tsc --noEmit",
-    "build:local": "npm run typecheck && vite build",
-    "preview": "vite preview"
+    "build:local": "npm run typecheck && vite build --mode local-dev",
+    "preview": "vite preview",
+    "build:static": "npm run typecheck && vite build --mode static"
   },
   "devDependencies": {
     "@types/node": "22.20.8",

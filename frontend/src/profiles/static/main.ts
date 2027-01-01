@@ -1,12 +1,13 @@
-import { el } from "./shared.js";
-import { createHistoryCalendar } from "./calendar.js";
+import type { Snapshot, SnapshotIndex } from "../../types/snapshot";
+import type { Game, Solution } from "../../types/app";
+import { el } from "../../../shared.js";
+import { createHistoryCalendar } from "../../../calendar.js";
 import {
   init, state, openStage, showNotice, hydrateEntries, playableGames,
   updateProgress, renderGamesGrid, renderStageTabs,
-} from "./app.js";
+} from "../../../app.js";
 
-/** @type {import("./src/types/app").Profile["cardActions"]} */
-function cardActions(game, cached) {
+function cardActions(game: Game, cached: Solution | undefined) {
   const play = el("a", {
     className: cached ? "link-btn" : "btn btn-sm btn-quiet",
     href: game.url,
@@ -48,19 +49,16 @@ function applyStaticModeChrome() {
   }
 }
 
-/** @type {ReturnType<typeof createHistoryCalendar>|null} */
-let historyCalendar = null;
+let historyCalendar: ReturnType<typeof createHistoryCalendar> | null = null;
 let latestRequest = 0;
 
-/** @param {string} dateStr */
-async function loadSnapshotForDate(dateStr, { openFirst = false } = {}) {
+async function loadSnapshotForDate(dateStr: string, { openFirst = false } = {}) {
   const request = ++latestRequest;
   const snapRes = await fetch(`./data/history/${encodeURIComponent(dateStr)}.json`, {
     cache: "no-store",
   });
   if (!snapRes.ok) throw new Error(`HTTP ${snapRes.status}`);
-  /** @type {import("./src/types/snapshot").Snapshot} */
-  const snap = await snapRes.json();
+  const snap: Snapshot = await snapRes.json();
   if (request !== latestRequest) return;
   if (snap.date !== dateStr) throw new Error("Snapshot date does not match archive index");
   const prevGameId = state.activeGameId;
@@ -110,8 +108,7 @@ async function load() {
 
   const idxRes = await fetch("./data/index.json", { cache: "no-store" });
   if (!idxRes.ok) throw new Error(`HTTP ${idxRes.status}`);
-  /** @type {import("./src/types/snapshot").SnapshotIndex} */
-  const index = await idxRes.json();
+  const index: SnapshotIndex = await idxRes.json();
   state.games = index.games || [];
   state.snapshotDates = Array.isArray(index.dates) ? index.dates : [];
   const targetDate = index.latest || state.snapshotDates[0];
