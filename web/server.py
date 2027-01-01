@@ -5,14 +5,12 @@ Layout:
 - web/server.py         FastAPI app, middleware, RAM-only cache, and HTTP routes (this file)
 - web/solver_bridge.py  In-memory bridge to the standalone solver modules
 - web/fetchers.py       Incognito Chrome DOM/CDP fetchers and board parsers
-- web/ocr.py            Local macOS Vision OCR + Pillow preprocessing
 - web/static/           Frontend HTML, CSS, shared helpers, and per-game ES module renderers
 """
 
 from __future__ import annotations
 
 import argparse
-import subprocess
 import sys
 import threading
 from pathlib import Path
@@ -23,7 +21,6 @@ STATIC_DIR = WEB_DIR / "static"
 if str(WEB_DIR) not in sys.path:
     sys.path.insert(0, str(WEB_DIR))
 
-import ocr as ocr_mod  # noqa: E402
 import uvicorn  # noqa: E402
 from fastapi import FastAPI, Request  # noqa: E402
 from fastapi.responses import FileResponse, JSONResponse  # noqa: E402
@@ -51,7 +48,6 @@ from solver_bridge import (  # noqa: E402, F401
 from starlette.concurrency import run_in_threadpool  # noqa: E402
 
 MAX_BODY_BYTES = 512 * 1024
-MAX_OCR_BODY_BYTES = 12 * 1024 * 1024
 
 
 class SolveRequest(BaseModel):
@@ -60,20 +56,15 @@ class SolveRequest(BaseModel):
     words: Optional[List[str]] = None
 
 
-class OcrRequest(BaseModel):
-    image: str = ""
-
-
 def create_app(
     fetcher: Callable[[str], Dict[str, Any]] = fetch_linkedin_puzzle,
-    ocr_handler: Callable[[str, str], Dict[str, Any]] = ocr_mod.ocr_screenshot,
 ) -> FastAPI:
-    """Create the stateless FastAPI application bound to `fetcher` and `ocr_handler`."""
+    """Create the stateless FastAPI application bound to `fetcher`."""
     fastapi_app = FastAPI(
         title="Puzzle Desk API",
         description=(
             "Stateless on disk, RAM-only session API for solving Queens, Zip, Mini Sudoku, "
-            "Patches, Wend, Sumbreak, and Tango using incognito guest fetches or local OCR."
+            "Patches, Wend, Sumbreak, and Tango using incognito guest fetches or manual board input."
         ),
         version="2.2.0",
     )
@@ -272,54 +263,6 @@ def create_app(
                 used_bytes = _cache_bytes_locked()
             return {**outcome, "cache_bytes": used_bytes}
         return outcome
-
-    @fastapi_app.post("/api/ocr/{game_id}")
-    async def ocr_endpoint(game_id: str, payload: OcrRequest) -> Any:
-        if game_id not in GAMES:
-            return JSONResponse({"ok": False, "error": "Unknown game."}, status_code=404)
-        if GAMES[game_id].get("coming_soon"):
-            return JSONResponse(
-                {"ok": False, "error": f"{GAMES[game_id]['name']} solver is coming soon."},
-                status_code=501,
-            )
-        if len(payload.image.encode("utf-8")) > MAX_OCR_BODY_BYTES:
-            return JSONResponse(
-                {"ok": False, "error": "Screenshot payload is too large."}, status_code=400
-            )
-        try:
-            ocr_out = await run_in_threadpool(ocr_handler, game_id, payload.image)
-            extracted_text = ocr_out["extracted_text"]
-            result = None
-            auto_solved = False
-            solve_error = None
-            used_bytes: Optional[int] = None
-            try:
-                result = await run_in_threadpool(solve_game, game_id, extracted_text)
-                auto_solved = True
-                with cache_lock:
-                    ram_cache[game_id] = {
-                        "source": "screenshot",
-                        "result": result,
-                        "inputText": extracted_text,
-                    }
-                    used_bytes = _cache_bytes_locked()
-            except ValueError as exc:
-                solve_error = str(exc)
-            return {
-                "ok": True,
-                "source": "screenshot",
-                "extracted_text": extracted_text,
-                "token_count": ocr_out.get("token_count", 0),
-                "hint": ocr_out.get("hint", ""),
-                "auto_solved": auto_solved,
-                "result": result,
-                "solve_error": solve_error,
-                "cache_bytes": used_bytes,
-            }
-        except ValueError as exc:
-            return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
-        except (FileNotFoundError, RuntimeError, subprocess.TimeoutExpired) as exc:
-            return JSONResponse({"ok": False, "error": str(exc)}, status_code=500)
 
     return fastapi_app
 

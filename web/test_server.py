@@ -191,12 +191,6 @@ class TestWebServer(unittest.TestCase):
         self.assertEqual(
             self.client.post("/api/solve/crossclimb", json={"sample": True}).status_code, 501
         )
-        self.assertEqual(
-            self.client.post(
-                "/api/ocr/pinpoint", json={"image": "data:image/png;base64,iVBORw0KGgo="}
-            ).status_code,
-            501,
-        )
         res = self.client.post("/api/fetch-and-solve/pinpoint", json={})
         self.assertEqual(res.status_code, 200)
         self.assertFalse(res.json()["ok"])
@@ -488,76 +482,10 @@ class TestWebServer(unittest.TestCase):
         self.assertFalse(res["ok"])
         self.assertEqual(res["status"], "requires_browser")
 
-    def test_ocr_tokens_to_sumbreak_and_auto_solve(self):
-        tokens = [
-            {"text": "2", "x": 0.25, "y": 0.25, "w": 0.1, "h": 0.1, "confidence": 0.99},
-            {"text": "2", "x": 0.75, "y": 0.25, "w": 0.1, "h": 0.1, "confidence": 0.99},
-            {"text": "4", "x": 0.25, "y": 0.75, "w": 0.1, "h": 0.1, "confidence": 0.99},
-            {"text": "×2", "x": 0.75, "y": 0.75, "w": 0.1, "h": 0.1, "confidence": 0.99},
-        ]
-        text, _ = server.ocr_mod.tokens_to_puzzle_text("sumbreak", tokens)
-        self.assertEqual(text, "2 2\n4 x2")
 
-        def fake_ocr(_game_id: str, _image: str):
-            return {"extracted_text": text, "token_count": 4, "hint": "Review detected tiles."}
-
-        ocr_client = TestClient(server.create_app(ocr_handler=fake_ocr))
-        res = ocr_client.post(
-            "/api/ocr/sumbreak", json={"image": "data:image/png;base64,iVBORw0KGgo="}
-        )
-        self.assertEqual(res.status_code, 200)
-        self.assertIn("no-store", res.headers.get("cache-control", ""))
-        data = res.json()
-        self.assertTrue(data["ok"])
-        self.assertTrue(data["auto_solved"])
-        self.assertEqual(data["result"]["final_value"], 16)
-        self.assertTrue(data["result"]["verified"])
-
-    def test_ocr_tokens_to_patches_and_wend(self):
-        patch_tokens = [
-            {"text": "4", "x": 0.2, "y": 0.2, "w": 0.08, "h": 0.08, "confidence": 0.99},
-            {"text": "2W", "x": 0.8, "y": 0.2, "w": 0.08, "h": 0.08, "confidence": 0.99},
-            {"text": "6", "x": 0.5, "y": 0.8, "w": 0.08, "h": 0.08, "confidence": 0.99},
-        ]
-        p_text, _ = server.ocr_mod.tokens_to_puzzle_text("patches", patch_tokens)
-        self.assertEqual(p_text, "4A . 2W\n. 6A .")
-
-        wend_tokens = [
-            {"text": "CAT", "x": 0.5, "y": 0.2, "w": 0.6, "h": 0.1, "confidence": 0.99},
-            {"text": "D", "x": 0.3, "y": 0.5, "w": 0.2, "h": 0.1, "confidence": 0.99},
-            {"text": "O", "x": 0.5, "y": 0.5, "w": 0.2, "h": 0.1, "confidence": 0.99},
-            {"text": "G", "x": 0.7, "y": 0.5, "w": 0.2, "h": 0.1, "confidence": 0.99},
-            {"text": "3", "x": 0.4, "y": 0.85, "w": 0.06, "h": 0.06, "confidence": 0.99},
-            {"text": "3", "x": 0.6, "y": 0.85, "w": 0.06, "h": 0.06, "confidence": 0.99},
-        ]
-        w_text, _ = server.ocr_mod.tokens_to_puzzle_text("wend", wend_tokens)
-        self.assertEqual(w_text, "C A T\nD O G\n\nlengths: 3 3")
-
-    def test_ocr_decode_validation(self):
-        with self.assertRaises(ValueError):
-            server.ocr_mod.decode_data_url("")
-        with self.assertRaises(ValueError):
-            server.ocr_mod.decode_data_url("data:text/plain;base64,aGVsbG8=")
-        raw, suffix = server.ocr_mod.decode_data_url("data:image/png;base64,aGVsbG8=")
-        self.assertEqual(raw, b"hello")
-        self.assertEqual(suffix, ".png")
-
-    def test_ocr_preprocess_upscales_and_flattens_rgba(self):
-        try:
-            import io
-            from PIL import Image
-        except ImportError:
-            self.skipTest("Pillow not installed")
-
-        img = Image.new("RGBA", (100, 100), (0, 0, 0, 0))
-        buf = io.BytesIO()
-        img.save(buf, format="PNG")
-        out_bytes, out_suffix = server.ocr_mod.preprocess_image_bytes(buf.getvalue(), ".png")
-        self.assertEqual(out_suffix, ".png")
-        with Image.open(io.BytesIO(out_bytes)) as result:
-            self.assertEqual(result.mode, "RGB")
-            self.assertEqual(result.size, (300, 300))
-            self.assertEqual(result.getpixel((0, 0)), (255, 255, 255))
+    def test_image_upload_removed(self):
+        self.assertEqual(self.client.post("/api/ocr/queens", json={"image": "test"}).status_code, 404)
+        self.assertNotIn('type="file"', self.client.get("/").text)
 
     def test_unknown_game_and_traversal_rejected(self):
         self.assertEqual(self.client.post("/api/solve/unknown", json={"sample": True}).status_code, 404)

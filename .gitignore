@@ -46,7 +46,7 @@ scratch/
 _snapshots/
 web/static/data/
 
-# Screenshots & local OCR test dumps
+# Local image files
 *.png
 *.jpg
 *.jpeg
