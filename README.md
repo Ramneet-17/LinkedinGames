@@ -85,6 +85,7 @@ LinkedinGames/
 - **Python 3.9+** (tested on Python 3.9.6)
 - **Google Chrome** *(optional, required for incognito live fetching from LinkedIn)*
 - **macOS + Swift toolchain** *(optional, required only for local screenshot OCR)*
+- **Wend word list:** solving Wend requires a word list. The standalone CLI accepts `--dict PATH` or `--words W1,W2,...`, and the web solve API accepts a `words` array. The seven-game sample snapshot and complete web test suite expect the default `/usr/share/dict/words` file; GitHub Actions installs `wamerican` on Ubuntu.
 
 ---
 
