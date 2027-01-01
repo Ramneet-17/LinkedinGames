@@ -1,14 +1,15 @@
 import type { PlayableGame, PuzzleResult, ResultFor } from "./games";
 
-export interface GameInfo {
-  id: PlayableGame | "pinpoint" | "crossclimb";
+export type GameInfo = {
   name: string;
   tagline: string;
   url: string;
   input_hint: string;
   accent: string;
-  coming_soon: boolean;
-}
+} & (
+  | { id: PlayableGame; coming_soon: false }
+  | { id: "pinpoint" | "crossclimb"; coming_soon: true }
+);
 
 export interface SolveRequest {
   input?: string;
@@ -34,4 +35,35 @@ export interface CacheResponse {
   storage: "ram_only";
   cache_bytes: number;
   entries: Entries<"custom" | "sample" | "linkedin_live">;
+}
+
+export type FetchResponse =
+  | {
+      ok: true;
+      game: PlayableGame;
+      source: "linkedin_live";
+      result: PuzzleResult;
+      puzzle_text: string;
+      cache_bytes: number;
+      url: string;
+      cached?: boolean;
+    }
+  | { ok: false; message?: string; status?: string; error?: string };
+
+export interface ApiResponses {
+  games: { ok: true; games: GameInfo[]; storage: "ram_only" };
+  cache: CacheResponse;
+  clear: { ok: true; cleared: number; cache_bytes: number };
+  sample: { ok: true; game: PlayableGame; input: string } | { ok: false; error: string };
+  solve: SolveResponse;
+  fetch: FetchResponse;
+}
+
+export interface ApiArguments {
+  games: [];
+  cache: [];
+  clear: [];
+  sample: [game: PlayableGame];
+  solve: [game: PlayableGame, payload: SolveRequest];
+  fetch: [game: PlayableGame, force?: boolean];
 }

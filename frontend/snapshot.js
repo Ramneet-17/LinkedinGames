@@ -5,6 +5,7 @@ import {
   updateProgress, renderGamesGrid, renderStageTabs,
 } from "./app.js";
 
+/** @type {import("./src/types/app").Profile["cardActions"]} */
 function cardActions(game, cached) {
   const play = el("a", {
     className: cached ? "link-btn" : "btn btn-sm btn-quiet",
@@ -47,23 +48,31 @@ function applyStaticModeChrome() {
   }
 }
 
+/** @type {ReturnType<typeof createHistoryCalendar>|null} */
 let historyCalendar = null;
+let latestRequest = 0;
 
+/** @param {string} dateStr */
 async function loadSnapshotForDate(dateStr, { openFirst = false } = {}) {
-  const prevGameId = state.activeGameId;
+  const request = ++latestRequest;
   const snapRes = await fetch(`./data/history/${encodeURIComponent(dateStr)}.json`, {
     cache: "no-store",
   });
   if (!snapRes.ok) throw new Error(`HTTP ${snapRes.status}`);
+  /** @type {import("./src/types/snapshot").Snapshot} */
   const snap = await snapRes.json();
+  if (request !== latestRequest) return;
+  if (snap.date !== dateStr) throw new Error("Snapshot date does not match archive index");
+  const prevGameId = state.activeGameId;
   state.solutions = {};
   state.cardStatus = {};
 
-  state.snapshotDate = snap.date || dateStr;
+  state.snapshotDate = snap.date;
   state.snapshotErrors = snap.errors || {};
   hydrateEntries(snap.entries || {}, { cachedSuffix: "" });
-  for (const [gid, err] of Object.entries(state.snapshotErrors)) {
-    if (!state.solutions[gid]) {
+  for (const { id: gid } of playableGames()) {
+    const err = state.snapshotErrors[gid];
+    if (err && !state.solutions[gid]) {
       state.cardStatus[gid] = {
         kind: "warn",
         text: err.status === "blocked" ? "Blocked on CI" : "Unavailable today",
@@ -89,7 +98,10 @@ async function load() {
   if (pickerMount) {
     historyCalendar = createHistoryCalendar(pickerMount, {
       onSelect: (iso) => {
-        loadSnapshotForDate(iso).catch(() => {
+        const pending = loadSnapshotForDate(iso);
+        const request = latestRequest;
+        pending.catch(() => {
+          if (request !== latestRequest) return;
           showNotice("error", `Could not load snapshot for ${iso}.`);
         });
       },
@@ -98,6 +110,7 @@ async function load() {
 
   const idxRes = await fetch("./data/index.json", { cache: "no-store" });
   if (!idxRes.ok) throw new Error(`HTTP ${idxRes.status}`);
+  /** @type {import("./src/types/snapshot").SnapshotIndex} */
   const index = await idxRes.json();
   state.games = index.games || [];
   state.snapshotDates = Array.isArray(index.dates) ? index.dates : [];

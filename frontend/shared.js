@@ -273,3 +273,22 @@ export function createStepController({
     },
   };
 }
+
+/**
+ * @template {Element} T
+ * @param {string} selector
+ * @param {new () => T} type
+ * @returns {T}
+ */
+export function requireElement(selector, type) {
+  const node = document.querySelector(selector);
+  if (!(node instanceof type)) throw new Error(`Missing or invalid element: ${selector}`);
+  return node;
+}
+
+/** @param {string} id */
+export function byId(id) {
+  const node = document.getElementById(id);
+  if (!node) throw new Error(`Missing element: #${id}`);
+  return node;
+}

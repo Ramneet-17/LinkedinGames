@@ -15,29 +15,43 @@ const CHEVRON_LEFT_SVG = `<svg viewBox="0 0 24 24" width="14" height="14" fill="
 const CHEVRON_RIGHT_SVG = `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18l6-6-6-6"/></svg>`;
 const CARET_DOWN_SVG = `<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>`;
 
+/** @param {number} n */
 function pad2(n) {
   return String(n).padStart(2, "0");
 }
 
+/**
+ * @param {number} year
+ * @param {number} monthIndex
+ * @param {number} day
+ */
 function toIsoDate(year, monthIndex, day) {
   return `${year}-${pad2(monthIndex + 1)}-${pad2(day)}`;
 }
 
+/** @param {string|null|undefined} iso */
 function parseIsoDate(iso) {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || "");
   if (!m) return null;
   return { year: Number(m[1]), month: Number(m[2]) - 1, day: Number(m[3]) };
 }
 
+/** @param {string} iso */
 function formatShortDate(iso) {
   const p = parseIsoDate(iso);
   if (!p) return iso || "Select date";
-  return `${MONTHS[p.month].slice(0, 3)} ${p.day}, ${p.year}`;
+  return `${MONTHS[p.month]?.slice(0, 3)} ${p.day}, ${p.year}`;
 }
 
+/**
+ * @param {HTMLElement} mountEl
+ * @param {{onSelect:(iso:string)=>void}} options
+ */
 export function createHistoryCalendar(mountEl, { onSelect }) {
+  /** @type {string[]} */
   let availableDates = [];
   let availableSet = new Set();
+  /** @type {string|null} */
   let selectedDate = null;
   let viewYear = 2027;
   let viewMonth = 0;
@@ -93,7 +107,7 @@ export function createHistoryCalendar(mountEl, { onSelect }) {
     type: "button",
     text: "Jump to latest",
     onClick: () => {
-      if (availableDates.length > 0) select(availableDates[0]);
+      if (availableDates[0]) select(availableDates[0]);
     },
   });
 
@@ -127,6 +141,7 @@ export function createHistoryCalendar(mountEl, { onSelect }) {
     };
   }
 
+  /** @param {number} delta */
   function shiftMonth(delta) {
     let total = viewYear * 12 + viewMonth + delta;
     const { minYm, maxYm } = minMaxBounds();
@@ -184,17 +199,12 @@ export function createHistoryCalendar(mountEl, { onSelect }) {
     latestBtn.disabled = !n || selectedDate === availableDates[0];
   }
 
+  /** @param {string} iso */
   function select(iso) {
     if (!availableSet.has(iso)) return;
-    selectedDate = iso;
-    const p = parseIsoDate(iso);
-    if (p) {
-      viewYear = p.year;
-      viewMonth = p.month;
-    }
-    triggerLabel.textContent = formatShortDate(iso);
+    // The profile confirms the selected date via update() after loading the board.
     close();
-    if (onSelect) onSelect(iso);
+    onSelect(iso);
   }
 
   function open() {
@@ -217,17 +227,21 @@ export function createHistoryCalendar(mountEl, { onSelect }) {
   }
 
   document.addEventListener("click", (e) => {
-    if (isOpen && !mountEl.contains(e.target)) close();
+    if (isOpen && e.target instanceof Node && !mountEl.contains(e.target)) close();
   });
   document.addEventListener("keydown", (e) => {
     if (isOpen && e.key === "Escape") {
-      e.stopPropagation();
+      e.stopImmediatePropagation();
       close();
       triggerBtn.focus();
     }
   });
 
   return {
+    /**
+     * @param {string[]} dates
+     * @param {string|null} current
+     */
     update(dates, current) {
       availableDates = Array.isArray(dates) ? dates.slice() : [];
       availableSet = new Set(availableDates);

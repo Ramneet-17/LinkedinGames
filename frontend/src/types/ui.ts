@@ -36,7 +36,7 @@ export interface ElementAttributes {
   onKeydown?: (event: KeyboardEvent) => void;
   onMouseenter?: (event: MouseEvent) => void;
   onMouseleave?: (event: MouseEvent) => void;
-  [key: `aria-${string}`]: string | boolean;
+  [key: `aria-${string}`]: string | boolean | undefined;
   [key: `data-${string}`]: string | number;
   id?: string;
   role?: string;

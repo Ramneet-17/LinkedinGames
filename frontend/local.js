@@ -1,14 +1,15 @@
-import { el } from "./shared.js";
+import { byId, requireElement, el } from "./shared.js";
 import {
   state, init, openStage, closeStage, showNotice, setBadges, renderSolution,
   playableGames, updateProgress, renderGamesGrid, renderStageTabs, hydrateEntries,
 } from "./app.js";
 
+/** @param {boolean} open */
 function setInspectorOpen(open) {
   state.inspectorOpen = open;
-  const body = document.getElementById("stage-body");
-  const aside = document.getElementById("inspector");
-  const btn = document.getElementById("ws-toggle-input-btn");
+  const body = byId("stage-body");
+  const aside = byId("inspector");
+  const btn = byId("ws-toggle-input-btn");
   if (open) {
     body.classList.remove("inspector-collapsed");
     aside.classList.remove("hidden");
@@ -22,16 +23,35 @@ function setInspectorOpen(open) {
   }
 }
 
-async function apiJson(url, options = {}) {
+/**
+ * @template {keyof import("./src/types/api").ApiResponses} K
+ * @param {K} route
+ * @param {import("./src/types/api").ApiArguments[K]} args
+ * @returns {Promise<import("./src/types/api").ApiResponses[K]>}
+ */
+async function apiJson(route, ...args) {
+  const [game, option] = args;
+  const force = route === "fetch" && option === true;
+  const payload = route === "solve" ? option : undefined;
+  const endpoint = route === "fetch" ? "fetch-and-solve" : route === "clear" ? "cache" : route;
+  const path = game ? `${endpoint}/${game}` : endpoint;
+  const url = `/api/${path}${force ? "?force=true" : ""}`;
+  const method = route === "clear" ? "DELETE" : route === "solve" || route === "fetch" ? "POST" : "GET";
   const res = await fetch(url, {
     cache: "no-store",
-    headers: { "Content-Type": "application/json", ...(options.headers || {}) },
-    ...options,
+    method,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
   });
   const data = await res.json();
-  return { status: res.status, data };
+  if (!res.ok && data.ok !== false) throw new Error(`HTTP ${res.status}`);
+  if (game && data.ok && data.result && data.result.game !== game) {
+    throw new Error("Received a solution for a different game");
+  }
+  return data;
 }
 
+/** @param {number} bytes */
 function formatBytes(bytes) {
   const n = Number(bytes) || 0;
   if (n < 1024) return `${n} B`;
@@ -39,14 +59,19 @@ function formatBytes(bytes) {
   return `${(n / (1024 * 1024)).toFixed(2)} MB`;
 }
 
+/** @param {number} bytes */
 function updateRamUsage(bytes) {
-  const label = document.getElementById("ram-usage-label");
-  if (!label) return;
+  const label = byId("ram-usage-label");
   if (typeof bytes === "number" && Number.isFinite(bytes)) {
     label.textContent = `RAM only (${formatBytes(bytes)})`;
   }
 }
 
+/**
+ * @param {import("./src/types/games").PlayableGame} gameId
+ * @param {import("./src/types/app").CardStatus["kind"]} kind
+ * @param {string} text
+ */
 function setCardStatus(gameId, kind, text, loading = false) {
   state.cardStatus[gameId] = { kind, text, loading };
   updateProgress();
@@ -54,6 +79,7 @@ function setCardStatus(gameId, kind, text, loading = false) {
   renderStageTabs();
 }
 
+/** @param {import("./src/types/games").PlayableGame} gameId */
 async function openAndFetch(gameId, { force = false } = {}) {
   const cached = state.solutions[gameId];
   if (!force && cached && cached.source === "linkedin_live") {
@@ -66,72 +92,76 @@ async function openAndFetch(gameId, { force = false } = {}) {
   setCardStatus(gameId, "", "Fetching from LinkedIn", true);
   showNotice("ok", "Opening anonymous incognito session to read the public puzzle board.");
 
-  const endpoint = force
-    ? `/api/fetch-and-solve/${gameId}?force=true`
-    : `/api/fetch-and-solve/${gameId}`;
-  const { data } = await apiJson(endpoint, { method: "POST", body: JSON.stringify({}) });
+  const data = await apiJson("fetch", gameId, force);
 
-  if (data.ok && data.result) {
+  if (data.ok) {
     const source = data.source || "linkedin_live";
     const puzzleText = data.puzzle_text || "";
     state.solutions[gameId] = { source, result: data.result, inputText: puzzleText };
     if (puzzleText && state.activeGameId === gameId) {
-      document.getElementById("ws-input").value = puzzleText;
+      requireElement("#ws-input", HTMLTextAreaElement).value = puzzleText;
     }
     if (typeof data.cache_bytes === "number") updateRamUsage(data.cache_bytes);
     setCardStatus(gameId, "ok", `Solved live in ${data.result.elapsed_ms} ms`);
-    showNotice(null, "");
-    if (state.activeGameId === gameId) renderSolution(source, data.result);
+    if (state.activeGameId === gameId) {
+      showNotice(null, "");
+      renderSolution(source, data.result);
+    }
     return;
   }
 
   const msg = data.message || "Could not read a puzzle board from LinkedIn.";
   setCardStatus(gameId, "warn", "Paste a board");
+  if (state.activeGameId !== gameId) return;
   showNotice("warn", msg);
   setBadges({});
   setInspectorOpen(true);
 }
 
+/** @param {import("./src/types/games").PlayableGame} gameId */
 async function openAndSolveSample(gameId) {
   openStage(gameId, { showCached: false });
-  const sampleRes = await apiJson(`/api/sample/${gameId}`);
-  const sampleText = sampleRes.data.ok ? sampleRes.data.input : "";
-  if (sampleText) document.getElementById("ws-input").value = sampleText;
-  const { status, data } = await apiJson(`/api/solve/${gameId}`, {
-    method: "POST",
-    body: JSON.stringify({ sample: true }),
-  });
-  if (status >= 400 || !data.ok) {
+  const sampleRes = await apiJson("sample", gameId);
+  if (state.activeGameId !== gameId) return;
+  if (!sampleRes.ok) {
+    showNotice("error", sampleRes.error);
+    return;
+  }
+  const sampleText = sampleRes.input;
+  if (sampleText) requireElement("#ws-input", HTMLTextAreaElement).value = sampleText;
+  const data = await apiJson("solve", gameId, { sample: true });
+  if (!data.ok) {
+    if (state.activeGameId !== gameId) return;
     showNotice("error", data.error || "Could not solve the sample puzzle.");
     return;
   }
   state.solutions[gameId] = { source: data.source, result: data.result, inputText: sampleText };
   if (typeof data.cache_bytes === "number") updateRamUsage(data.cache_bytes);
+  setCardStatus(gameId, "ok", `Sample solved in ${data.result.elapsed_ms} ms`);
+  if (state.activeGameId !== gameId) return;
   showNotice(null, "");
   setInspectorOpen(true);
-  setCardStatus(gameId, "ok", `Sample solved in ${data.result.elapsed_ms} ms`);
   renderSolution(data.source, data.result);
 }
 
 async function solveCurrentInput() {
   const gameId = state.activeGameId;
   if (!gameId) return;
-  const text = document.getElementById("ws-input").value;
-  const btn = document.getElementById("ws-solve-btn");
+  const text = requireElement("#ws-input", HTMLTextAreaElement).value;
+  const btn = requireElement("#ws-solve-btn", HTMLButtonElement);
   btn.disabled = true;
   try {
-    const { status, data } = await apiJson(`/api/solve/${gameId}`, {
-      method: "POST",
-      body: JSON.stringify({ input: text }),
-    });
-    if (status >= 400 || !data.ok) {
+    const data = await apiJson("solve", gameId, { input: text });
+    if (!data.ok) {
+      if (state.activeGameId !== gameId) return;
       showNotice("error", data.error || "Invalid puzzle input.");
       return;
     }
     state.solutions[gameId] = { source: data.source, result: data.result, inputText: text };
     if (typeof data.cache_bytes === "number") updateRamUsage(data.cache_bytes);
-    showNotice(null, "");
     setCardStatus(gameId, "ok", `Solved in ${data.result.elapsed_ms} ms`);
+    if (state.activeGameId !== gameId) return;
+    showNotice(null, "");
     renderSolution(data.source, data.result);
   } finally {
     btn.disabled = false;
@@ -139,7 +169,7 @@ async function solveCurrentInput() {
 }
 
 async function fetchAllLive() {
-  const btn = document.getElementById("fetch-all-btn");
+  const btn = requireElement("#fetch-all-btn", HTMLButtonElement);
   btn.disabled = true;
   btn.textContent = "Fetching...";
   const playable = playableGames();
@@ -157,18 +187,15 @@ async function fetchAllLive() {
           setCardStatus(g.id, "ok", `Solved live in ${cached.result.elapsed_ms} ms`);
           return;
         }
-        const { data } = await apiJson(`/api/fetch-and-solve/${g.id}`, {
-          method: "POST",
-          body: JSON.stringify({}),
-        });
-        if (data.ok && data.result) {
+        const data = await apiJson("fetch", g.id);
+        if (data.ok) {
           const source = data.source || "linkedin_live";
           const puzzleText = data.puzzle_text || "";
           state.solutions[g.id] = { source, result: data.result, inputText: puzzleText };
           if (typeof data.cache_bytes === "number") updateRamUsage(data.cache_bytes);
           setCardStatus(g.id, "ok", `Solved live in ${data.result.elapsed_ms} ms`);
           if (state.activeGameId === g.id) {
-            if (puzzleText) document.getElementById("ws-input").value = puzzleText;
+            if (puzzleText) requireElement("#ws-input", HTMLTextAreaElement).value = puzzleText;
             showNotice(null, "");
             renderSolution(source, data.result);
           }
@@ -184,19 +211,20 @@ async function fetchAllLive() {
 }
 
 async function clearServerCache() {
-  const { data } = await apiJson("/api/cache", { method: "DELETE" });
+  const data = await apiJson("clear");
   updateRamUsage(data && typeof data.cache_bytes === "number" ? data.cache_bytes : 0);
   state.solutions = {};
   state.cardStatus = {};
+  updateProgress();
   if (state.activeGameId) {
     closeStage();
   } else {
-    updateProgress();
     renderGamesGrid();
     renderStageTabs();
   }
 }
 
+/** @type {import("./src/types/app").Profile["cardActions"]} */
 function cardActions(game, cached, isLoading) {
   return [
     el("button", {
@@ -234,25 +262,25 @@ function cardActions(game, cached, isLoading) {
 }
 
 async function load() {
-  document.querySelector(".intro p").textContent = "Fetch a live board, try a sample, or edit a puzzle.";
-  document.querySelector("#stage-welcome p").textContent = "Choose Sample to solve an example and edit its input.";
-  document.getElementById("clear-cache-btn").addEventListener("click", clearServerCache);
-  document.getElementById("fetch-all-btn").addEventListener("click", fetchAllLive);
-  document.getElementById("welcome-fetch-all").addEventListener("click", fetchAllLive);
-  document.getElementById("ws-toggle-input-btn").addEventListener("click", () => {
+  requireElement(".intro p", HTMLElement).textContent = "Fetch a live board, try a sample, or edit a puzzle.";
+  requireElement("#stage-welcome p", HTMLElement).textContent = "Choose Sample to solve an example and edit its input.";
+  byId("clear-cache-btn").addEventListener("click", clearServerCache);
+  requireElement("#fetch-all-btn", HTMLButtonElement).addEventListener("click", fetchAllLive);
+  byId("welcome-fetch-all").addEventListener("click", fetchAllLive);
+  byId("ws-toggle-input-btn").addEventListener("click", () => {
     setInspectorOpen(!state.inspectorOpen);
   });
-  document.getElementById("ws-fetch-btn").addEventListener("click", () => {
+  byId("ws-fetch-btn").addEventListener("click", () => {
     if (state.activeGameId) openAndFetch(state.activeGameId, { force: true });
   });
-  document.getElementById("ws-sample-btn").addEventListener("click", () => {
+  byId("ws-sample-btn").addEventListener("click", () => {
     if (state.activeGameId) openAndSolveSample(state.activeGameId);
   });
-  document.getElementById("ws-clear-btn").addEventListener("click", () => {
-    document.getElementById("ws-input").value = "";
+  byId("ws-clear-btn").addEventListener("click", () => {
+    requireElement("#ws-input", HTMLTextAreaElement).value = "";
     showNotice(null, "");
   });
-  document.getElementById("ws-solve-btn").addEventListener("click", solveCurrentInput);
+  requireElement("#ws-solve-btn", HTMLButtonElement).addEventListener("click", solveCurrentInput);
 
   document.addEventListener("keydown", (e) => {
     const isHardReload =
@@ -264,18 +292,19 @@ async function load() {
     }
   });
 
-  const [games, cache] = await Promise.all([apiJson("/api/games"), apiJson("/api/cache")]);
-  if (!games.data.ok || !cache.data.ok) throw new Error("Local API unavailable");
-  state.games = games.data.games;
-  updateRamUsage(cache.data.cache_bytes);
-  hydrateEntries(cache.data.entries);
+  const [games, cache] = await Promise.all([apiJson("games"), apiJson("cache")]);
+  if (!games.ok || !cache.ok) throw new Error("Local API unavailable");
+  state.games = games.games;
+  updateRamUsage(cache.cache_bytes);
+  hydrateEntries(cache.entries);
 }
 
+/** @type {NonNullable<import("./src/types/app").Profile["prepareBoard"]>} */
 function prepareBoard(game, cached, focusInput) {
-  document.getElementById("ws-hint").textContent = game.input_hint;
-  document.getElementById("ws-input").value = cached?.inputText || "";
+  byId("ws-hint").textContent = game.input_hint;
+  requireElement("#ws-input", HTMLTextAreaElement).value = cached?.inputText || "";
   setInspectorOpen(focusInput);
-  if (focusInput) document.getElementById("ws-input").focus();
+  if (focusInput) requireElement("#ws-input", HTMLTextAreaElement).focus();
 }
 
 init({ load, cardActions, prepareBoard, idleText: "Ready to fetch",

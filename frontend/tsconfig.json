@@ -12,8 +12,8 @@
     "verbatimModuleSyntax": true,
     "isolatedModules": true,
     "allowJs": true,
-    "checkJs": false,
+    "checkJs": true,
     "noEmit": true
   },
-  "include": ["vite.config.ts", "shared.js", "renderers/*.js", "src/**/*.ts", "tests/**/*.ts"]
+  "include": ["vite.config.ts", "*.js", "renderers/*.js", "src/**/*.ts", "tests/**/*.ts"]
 }

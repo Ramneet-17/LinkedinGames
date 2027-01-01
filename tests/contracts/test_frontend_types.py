@@ -30,7 +30,12 @@ class FrontendContracts(unittest.TestCase):
             def partial_fetch(game):
                 if game == "zip":
                     return {"ok": False, "status": "blocked", "message": "Unavailable"}
-                return {"ok": True, "result": snapshot["entries"][game]["result"]}
+                return {
+                    "ok": True, "game": game, "source": "linkedin_live",
+                    "url": f"https://www.linkedin.com/games/{game}",
+                    "puzzle_text": snapshot["entries"][game]["inputText"],
+                    "result": snapshot["entries"][game]["result"],
+                }
 
             partial = build_snapshot(fetcher=partial_fetch)
             self.assertEqual(set(partial["errors"]), {"zip"})
@@ -40,7 +45,9 @@ class FrontendContracts(unittest.TestCase):
                 ("Snapshot", snapshot),
                 ("Snapshot", partial),
             ]
-            with TestClient(create_app()) as client:
+            with TestClient(create_app(fetcher=partial_fetch)) as client:
+                cases.append(('ApiResponses["games"]', client.get("/api/games").json()))
+                cases.append(('ApiResponses["sample"]', client.get("/api/sample/queens").json()))
                 for game in PLAYABLE_GAME_ORDER:
                     response = client.post(f"/api/solve/{game}", json={"sample": True})
                     self.assertEqual(response.status_code, 200)
@@ -49,11 +56,18 @@ class FrontendContracts(unittest.TestCase):
                 self.assertEqual(invalid.status_code, 400)
                 cases.append(("SolveResponse", invalid.json()))
                 cases.append(("CacheResponse", client.get("/api/cache").json()))
+                for game in ("queens", "queens", "zip"):
+                    # Exercise the initial fetch, cache hit and blocked response.
+                    outcome = client.post(f"/api/fetch-and-solve/{game}")
+                    self.assertEqual(outcome.status_code, 200)
+                    cases.append(('ApiResponses["fetch"]', outcome.json()))
+                cases.append(('ApiResponses["clear"]', client.delete("/api/cache").json()))
+                cases.append(("CacheResponse", client.get("/api/cache").json()))
 
             # Contextual typing preserves literal game IDs and coordinate tuples.
             source = [
                 'import type { SnapshotIndex, Snapshot } from "../src/types/snapshot";',
-                'import type { SolveResponse, CacheResponse } from "../src/types/api";',
+                'import type { ApiResponses, SolveResponse, CacheResponse } from "../src/types/api";',
             ]
             for i, (model, payload) in enumerate(cases):
                 source.append(f"export const test{i}: {model} = {json.dumps(payload)};")
