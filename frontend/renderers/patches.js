@@ -1,12 +1,18 @@
-import { PATCH_SHAPE_SVGS, REGION_VARS, el } from "../shared.js";
+// @ts-check
+import { requiredAt, PATCH_SHAPE_SVGS, REGION_VARS, el } from "../shared.js";
 
 const SHAPE_LABELS = { square: "Square", wide: "Wide", tall: "Tall", any: "Any" };
 
+/**
+ * @param {HTMLElement} container
+ * @param {import("../src/types/games").PatchesResult} data
+ */
 export function renderPatches(container, data) {
   const { rows, cols, rects } = data;
   const maxDim = Math.max(rows, cols);
   const cellSize = window.innerWidth <= 600 ? 38 : Math.min(62, Math.floor(480 / maxDim));
   const gap = 3;
+  /** @type {number | null} */
   let activeIdx = null;
 
   const canvas = el("div", { className: "patches-canvas" });
@@ -15,11 +21,13 @@ export function renderPatches(container, data) {
     style: `width:${cols * cellSize + gap}px;height:${rows * cellSize + gap}px;`,
   });
 
+  /** @type {HTMLElement[]} */
   const islands = [];
+  /** @type {HTMLElement[]} */
   const chips = [];
 
   rects.forEach((rect, idx) => {
-    const color = REGION_VARS[idx % REGION_VARS.length];
+    const color = requiredAt(REGION_VARS, idx % REGION_VARS.length);
     const left = rect.c0 * cellSize + gap;
     const top = rect.r0 * cellSize + gap;
     const width = rect.width * cellSize - gap;
@@ -35,10 +43,9 @@ export function renderPatches(container, data) {
       className: "patch-badge pinned",
       style: `left:${badgeLeft}px;top:${badgeTop}px;`,
       title: `Clue at Row ${rect.clue_row + 1}, Col ${rect.clue_col + 1}`,
-      html: `${PATCH_SHAPE_SVGS[rect.shape] || ""}${
-        rect.area == null ? "" : `<span>${rect.area}</span>`
-      }`,
+      html: PATCH_SHAPE_SVGS[rect.shape] || "",
     });
+    if (rect.area != null) badge.appendChild(el("span", { text: String(rect.area) }));
 
     const subgrid =
       rect.height > 1 || rect.width > 1
@@ -76,6 +83,7 @@ export function renderPatches(container, data) {
     chips.push(chip);
   });
 
+  /** @param {number | null} idx */
   function setFocus(idx) {
     activeIdx = idx;
     islands.forEach((node, i) => {

@@ -1,13 +1,20 @@
-import { REGION_VARS, WEND_PATH_VARS, el } from "../shared.js";
+// @ts-check
+import { cellAt, requiredAt, REGION_VARS, WEND_PATH_VARS, el } from "../shared.js";
 
+/**
+ * @param {HTMLElement} container
+ * @param {import("../src/types/games").WendResult} data
+ */
 export function renderWend(container, data) {
   const { rows, cols, grid, words } = data;
   const maxDim = Math.max(rows, cols);
   const cellSize = window.innerWidth <= 600 ? 38 : Math.min(62, Math.floor(480 / maxDim));
-  const owner = Array.from({ length: rows }, () => Array(cols).fill(-1));
+  /** @type {Map<string, number>} */
+  const owner = new Map();
   words.forEach((w, idx) => {
-    for (const [r, c] of w.path) owner[r][c] = idx;
+    for (const [r, c] of w.path) owner.set(`${r},${c}`, idx);
   });
+  /** @type {number | null} */
   let focusIdx = null;
 
   const frame = el("div", { className: "board-frame" });
@@ -17,13 +24,14 @@ export function renderWend(container, data) {
     style: `grid-template-columns: repeat(${cols}, ${cellSize}px);`,
   });
 
+  /** @type {{ idx: number, letter: HTMLElement | null }[]} */
   const cellNodes = [];
   for (let r = 0; r < rows; r++) {
     for (let c = 0; c < cols; c++) {
-      const ch = grid[r][c];
-      const idx = owner[r][c];
+      const ch = cellAt(grid, r, c);
+      const idx = owner.get(`${r},${c}`) ?? -1;
       const isWall = !ch || ch === "#" || ch === "." || ch === "_";
-      const bg = isWall ? "" : REGION_VARS[idx % REGION_VARS.length];
+      const bg = isWall || idx < 0 ? "" : requiredAt(REGION_VARS, idx % REGION_VARS.length);
       const cell = el("div", {
         className: `board-cell wend-cell${isWall ? " wend-wall" : ""}`,
         style: `width:${cellSize}px;height:${cellSize}px;${bg ? `background:${bg};` : ""}`,
@@ -35,7 +43,7 @@ export function renderWend(container, data) {
         cell.addEventListener("mouseenter", () => setFocus(idx));
         cell.addEventListener("mouseleave", () => setFocus(null));
       }
-      cellNodes.push({ idx, isWall, letter });
+      cellNodes.push({ idx, letter });
       board.appendChild(cell);
     }
   }
@@ -47,9 +55,10 @@ export function renderWend(container, data) {
   svg.setAttribute("height", String(rows * cellSize));
   svg.setAttribute("viewBox", `0 0 ${cols * cellSize} ${rows * cellSize}`);
 
+  /** @type {SVGGElement[]} */
   const pathGroups = [];
   words.forEach((w, idx) => {
-    const color = WEND_PATH_VARS[idx % WEND_PATH_VARS.length];
+    const color = requiredAt(WEND_PATH_VARS, idx % WEND_PATH_VARS.length);
     const g = document.createElementNS(svgNS, "g");
     const pts = w.path
       .map(([r, c]) => `${c * cellSize + cellSize / 2},${r * cellSize + cellSize / 2}`)
@@ -68,7 +77,7 @@ export function renderWend(container, data) {
     poly.style.setProperty("--path-len", String(len));
     g.appendChild(poly);
 
-    const [sr, sc] = w.path[0];
+    const [sr, sc] = requiredAt(w.path, 0);
     const startDot = document.createElementNS(svgNS, "circle");
     startDot.setAttribute("cx", String(sc * cellSize + cellSize / 2));
     startDot.setAttribute("cy", String(sr * cellSize + cellSize / 2));
@@ -86,8 +95,8 @@ export function renderWend(container, data) {
     el("button", {
       className: "wend-word-pill",
       type: "button",
-      style: `background:${REGION_VARS[idx % REGION_VARS.length]};border-color:${
-        WEND_PATH_VARS[idx % WEND_PATH_VARS.length]
+      style: `background:${requiredAt(REGION_VARS, idx % REGION_VARS.length)};border-color:${
+        requiredAt(WEND_PATH_VARS, idx % WEND_PATH_VARS.length)
       }`,
       text: `${w.word} (${w.length})`,
       onClick: () => setFocus(focusIdx === idx ? null : idx),
@@ -96,6 +105,7 @@ export function renderWend(container, data) {
     })
   );
 
+  /** @param {number | null} idx */
   function setFocus(idx) {
     focusIdx = idx;
     cellNodes.forEach(({ idx: ownerIdx, letter }) => {

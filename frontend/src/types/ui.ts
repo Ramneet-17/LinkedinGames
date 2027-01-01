@@ -1,3 +1,5 @@
+import type { PlayableGame, ResultFor } from "./games";
+
 export interface PlaybackTimers {
   registerTimer: (id: number) => void;
   getTimer: () => number | null;
@@ -50,3 +52,7 @@ export interface ElementAttributes {
   max?: string;
   value?: string;
 }
+
+export type Renderers = {
+  [G in PlayableGame]: (root: HTMLElement, result: ResultFor<G>, ctx: RendererContext) => void;
+};
