@@ -177,3 +177,9 @@ uv run --locked python solvers/wend/solver.py solvers/wend/sample.txt
 uv run --locked python solvers/sumbreak/solver.py solvers/sumbreak/sample.txt
 uv run --locked python solvers/tango/solver.py solvers/tango/sample.json
 ```
+
+---
+
+## License
+
+Licensed under the [MIT License](LICENSE).

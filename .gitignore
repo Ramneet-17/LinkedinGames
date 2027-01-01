@@ -53,6 +53,7 @@ _snapshots/
 *.gif
 !docs/**/*.png
 !docs/**/*.jpg
+!frontend/public/*.png
 
 # Browser / headless debug artifacts
 chrome-profile*/
