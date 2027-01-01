@@ -52,83 +52,116 @@
   </header>
 
   <main class="shell">
-    <section class="intro" aria-label="Overview">
-      <h2>Today's lineup</h2>
-      <p>
-        Each puzzle opens anonymously in a throwaway incognito session, solves locally, and keeps
-        results only in this tab until you close or refresh it.
-      </p>
-    </section>
+    <aside class="sidebar" aria-label="Daily games lineup">
+      <div class="intro">
+        <h2>Today's lineup</h2>
+        <p>Click a game to inspect or fetch its board anonymously in this tab.</p>
+      </div>
+      <section id="games-grid" class="games-grid" aria-label="Daily games">
+        <!-- Populated by app.js -->
+      </section>
+    </aside>
 
-    <section id="games-grid" class="games-grid" aria-label="Daily games">
-      <!-- Populated by app.js -->
-    </section>
-
-    <section id="stage" class="stage hidden" aria-live="polite" aria-label="Solution stage">
-      <div class="stage-head">
-        <div class="stage-title-group">
-          <div class="stage-title-row">
-            <span id="stage-dot" class="stage-dot" aria-hidden="true"></span>
-            <h2 id="ws-title">Game</h2>
-            <span id="ws-source-badge" class="badge hidden"></span>
-            <span id="ws-verified-badge" class="badge badge-ok hidden">Verified</span>
-            <span id="ws-unique-badge" class="badge hidden"></span>
-          </div>
-          <p id="ws-summary" class="stage-summary"></p>
-        </div>
-
-        <div class="stage-head-actions">
-          <a id="ws-linkedin-link" class="btn btn-quiet" href="https://www.linkedin.com/games" target="_blank" rel="noopener noreferrer">
-            Open game
-          </a>
-          <button id="ws-close-btn" class="icon-btn" type="button" aria-label="Close panel (Esc)" title="Close (Esc)">
-            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
-              <path d="M18 6L6 18M6 6l12 12"/>
-            </svg>
-          </button>
-        </div>
+    <section id="stage" class="stage" aria-live="polite" aria-label="Solution stage">
+      <div id="stage-welcome" class="stage-welcome">
+        <h2>Pick a game to solve</h2>
+        <p>
+          Select any puzzle on the left to fetch today's live board in incognito mode, run a sample
+          board, or drop a screenshot.
+        </p>
+        <button id="welcome-fetch-all" class="btn btn-primary" type="button">
+          Fetch all six live
+        </button>
       </div>
 
-      <div id="ws-notice" class="notice hidden"></div>
-
-      <div class="stage-body">
-        <div class="board-mat">
-          <div id="solution-visual" class="solution-visual">
-            <p class="empty-state">Choose Fetch live, try a sample board, or paste a puzzle to view its solution.</p>
+      <div id="stage-content" class="stage-content hidden">
+        <div class="stage-switcher-row">
+          <div id="stage-tabs" class="stage-tabs" role="tablist" aria-label="Switch game"></div>
+          <div class="stage-nav-arrows">
+            <button id="stage-prev-btn" class="icon-btn icon-btn-sm" type="button" aria-label="Previous game ([)" title="Previous game ([)">
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M15 18l-6-6 6-6"/>
+              </svg>
+            </button>
+            <button id="stage-next-btn" class="icon-btn icon-btn-sm" type="button" aria-label="Next game (])" title="Next game (])">
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M9 18l6-6-6-6"/>
+              </svg>
+            </button>
           </div>
         </div>
 
-        <aside class="inspector">
-          <div class="inspector-head">
-            <h3>Puzzle input</h3>
-            <div class="inspector-links">
-              <button id="ws-fetch-btn" class="link-btn" type="button">Re-fetch</button>
-              <button id="ws-sample-btn" class="link-btn" type="button">Sample</button>
-              <button id="ws-clear-btn" class="link-btn" type="button">Clear</button>
+        <div class="stage-head">
+          <div class="stage-title-group">
+            <div class="stage-title-row">
+              <span id="stage-dot" class="stage-dot" aria-hidden="true"></span>
+              <h2 id="ws-title">Game</h2>
+              <span id="ws-source-badge" class="badge hidden"></span>
+              <span id="ws-verified-badge" class="badge badge-ok hidden">Verified</span>
+              <span id="ws-unique-badge" class="badge hidden"></span>
+            </div>
+            <p id="ws-summary" class="stage-summary"></p>
+          </div>
+
+          <div class="stage-head-actions">
+            <button id="ws-copy-btn" class="btn btn-sm btn-quiet hidden" type="button">
+              Copy answer
+            </button>
+            <button id="ws-toggle-input-btn" class="btn btn-sm btn-quiet" type="button" aria-expanded="false">
+              Input &amp; OCR
+            </button>
+            <a id="ws-linkedin-link" class="btn btn-sm btn-quiet" href="https://www.linkedin.com/games" target="_blank" rel="noopener noreferrer">
+              Open game
+            </a>
+            <button id="ws-close-btn" class="icon-btn icon-btn-sm" type="button" aria-label="Close panel (Esc)" title="Close (Esc)">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                <path d="M18 6L6 18M6 6l12 12"/>
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <div id="ws-notice" class="notice hidden"></div>
+
+        <div id="stage-body" class="stage-body inspector-collapsed">
+          <div class="board-mat">
+            <div id="solution-visual" class="solution-visual">
+              <p class="empty-state">Choose Fetch live, try a sample board, or open Input &amp; OCR to view a solution.</p>
             </div>
           </div>
 
-          <div id="shot-dropzone" class="dropzone" tabindex="0" role="button" aria-label="Upload, drag and drop, or paste a screenshot">
-            <input id="shot-file-input" type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden>
-            <svg class="dropzone-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <rect x="3" y="5" width="18" height="14" rx="2"/>
-              <circle cx="8.5" cy="10" r="1.5"/>
-              <path d="M21 15l-5-5L5 19"/>
-            </svg>
-            <div class="dropzone-copy">
-              <strong>Drop or paste a screenshot</strong>
-              <span>Runs local Vision OCR without saving the file</span>
+          <aside id="inspector" class="inspector hidden">
+            <div class="inspector-head">
+              <h3>Puzzle input</h3>
+              <div class="inspector-links">
+                <button id="ws-fetch-btn" class="link-btn" type="button">Re-fetch</button>
+                <button id="ws-sample-btn" class="link-btn" type="button">Sample</button>
+                <button id="ws-clear-btn" class="link-btn" type="button">Clear</button>
+              </div>
             </div>
-          </div>
 
-          <p id="ws-hint" class="input-hint"></p>
-          <textarea id="ws-input" spellcheck="false" placeholder="Paste puzzle rows or JSON here"></textarea>
+            <div id="shot-dropzone" class="dropzone" tabindex="0" role="button" aria-label="Upload, drag and drop, or paste a screenshot">
+              <input id="shot-file-input" type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden>
+              <svg class="dropzone-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="3" y="5" width="18" height="14" rx="2"/>
+                <circle cx="8.5" cy="10" r="1.5"/>
+                <path d="M21 15l-5-5L5 19"/>
+              </svg>
+              <div class="dropzone-copy">
+                <strong>Drop or paste a screenshot</strong>
+                <span>Runs local Vision OCR without saving the file</span>
+              </div>
+            </div>
 
-          <div class="inspector-foot">
-            <button id="ws-solve-btn" class="btn btn-primary" type="button">Solve input</button>
-            <span id="ws-timing" class="timing"></span>
-          </div>
-        </aside>
+            <p id="ws-hint" class="input-hint"></p>
+            <textarea id="ws-input" spellcheck="false" placeholder="Paste puzzle rows or JSON here"></textarea>
+
+            <div class="inspector-foot">
+              <button id="ws-solve-btn" class="btn btn-primary" type="button">Solve input</button>
+              <span id="ws-timing" class="timing"></span>
+            </div>
+          </aside>
+        </div>
       </div>
     </section>
   </main>

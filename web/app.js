@@ -11,20 +11,7 @@ const GAME_ACCENTS = {
   sumbreak: "#0284c7",
 };
 
-const PASTEL_PALETTE = [
-  "#d8d4ff",
-  "#fde7a6",
-  "#c2f3d8",
-  "#fbd0e8",
-  "#c4e6ff",
-  "#fed9b8",
-  "#e2d5ff",
-  "#fcc7c7",
-  "#b8f0dc",
-  "#ecd6ff",
-  "#faf0a5",
-  "#d3dce6",
-];
+const REGION_VARS = Array.from({ length: 12 }, (_, i) => `var(--reg-${i})`);
 
 const PATH_PALETTE = [
   "#0066ff",
@@ -45,6 +32,15 @@ const GAME_ICONS = {
   sumbreak: `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><rect x="3" y="3" width="8" height="8" rx="1.5"/><rect x="13" y="13" width="8" height="8" rx="1.5"/><path d="M7 5.5v3M5.5 7h3M15.5 17h3"/></svg>`,
 };
 
+const CROWN_SVG = `<svg class="queen-svg" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3.5 18.5h17v2h-17v-2zm-.7-9.6l4.6 3.7L12 5.4l4.6 7.2 4.6-3.7-1.9 8.1H4.7L2.8 8.9z"/><circle cx="12" cy="4.2" r="1.4"/><circle cx="2.7" cy="7.7" r="1.3"/><circle cx="21.3" cy="7.7" r="1.3"/></svg>`;
+
+const PATCH_SHAPE_SVGS = {
+  square: `<svg viewBox="0 0 12 12" width="11" height="11" aria-hidden="true"><rect x="1.5" y="1.5" width="9" height="9" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>`,
+  wide: `<svg viewBox="0 0 16 10" width="14" height="9" aria-hidden="true"><rect x="1" y="1.5" width="14" height="7" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>`,
+  tall: `<svg viewBox="0 0 10 16" width="9" height="14" aria-hidden="true"><rect x="1.5" y="1" width="7" height="14" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>`,
+  any: `<svg viewBox="0 0 12 12" width="11" height="11" aria-hidden="true"><rect x="1.5" y="1.5" width="9" height="9" rx="2" fill="none" stroke="currentColor" stroke-width="1.4" stroke-dasharray="2.2 1.8"/></svg>`,
+};
+
 const SUN_SVG = `<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>`;
 const MOON_SVG = `<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>`;
 
@@ -54,6 +50,8 @@ const state = {
   cardStatus: {},
   solutions: {}, // Tab RAM only — cleared on reload or close.
   sbTimer: null,
+  sbKeyHandler: null,
+  inspectorOpen: false,
   theme: "light",
 };
 
@@ -87,6 +85,13 @@ function stopSumbreakTimer() {
   }
 }
 
+function clearBoardKeyHandler() {
+  if (state.sbKeyHandler) {
+    document.removeEventListener("keydown", state.sbKeyHandler);
+    state.sbKeyHandler = null;
+  }
+}
+
 function applyTheme(theme) {
   state.theme = theme;
   if (theme === "dark") {
@@ -95,6 +100,24 @@ function applyTheme(theme) {
   } else {
     document.documentElement.removeAttribute("data-theme");
     document.getElementById("theme-icon").innerHTML = MOON_SVG;
+  }
+}
+
+function setInspectorOpen(open) {
+  state.inspectorOpen = open;
+  const body = document.getElementById("stage-body");
+  const aside = document.getElementById("inspector");
+  const btn = document.getElementById("ws-toggle-input-btn");
+  if (open) {
+    body.classList.remove("inspector-collapsed");
+    aside.classList.remove("hidden");
+    btn.setAttribute("aria-expanded", "true");
+    btn.textContent = "Hide input";
+  } else {
+    body.classList.add("inspector-collapsed");
+    aside.classList.add("hidden");
+    btn.setAttribute("aria-expanded", "false");
+    btn.textContent = "Input & OCR";
   }
 }
 
@@ -129,6 +152,33 @@ function setCardStatus(gameId, kind, text, loading = false) {
   state.cardStatus[gameId] = { kind, text, loading };
   updateProgress();
   renderGamesGrid();
+  renderStageTabs();
+}
+
+function renderStageTabs() {
+  const tabs = document.getElementById("stage-tabs");
+  if (!tabs) return;
+  tabs.innerHTML = "";
+  for (const game of state.games) {
+    const active = state.activeGameId === game.id;
+    const solved = Boolean(state.solutions[game.id]);
+    tabs.appendChild(
+      el(
+        "button",
+        {
+          className: `stage-tab${active ? " active" : ""}`,
+          type: "button",
+          role: "tab",
+          "aria-selected": active ? "true" : "false",
+          onClick: () => openStage(game.id, { showCached: true }),
+        },
+        [
+          el("span", { className: `tab-dot${solved ? " solved" : ""}`, "aria-hidden": "true" }),
+          el("span", { text: game.name }),
+        ]
+      )
+    );
+  }
 }
 
 function renderGamesGrid() {
@@ -276,14 +326,57 @@ function setBadges({ source, verified, unique } = {}) {
   }
 }
 
+function formatAnswerForCopy(result) {
+  if (!result) return "";
+  if (result.game === "queens") {
+    return result.queens.map(([r, c]) => `(${r + 1}, ${c + 1})`).join(", ");
+  }
+  if (result.game === "zip") {
+    return result.path.map(([r, c]) => `(${r + 1},${c + 1})`).join(" -> ");
+  }
+  if (result.game === "mini-sudoku") {
+    return result.solution.map((row) => row.join(" ")).join("\n");
+  }
+  if (result.game === "patches") {
+    const code = { square: "S", wide: "W", tall: "T", any: "A" };
+    return result.rects
+      .map(
+        (r) =>
+          `${r.area == null ? "?" : r.area}${code[r.shape] || ""}: r${r.r0 + 1}..${r.r1 + 1}, c${
+            r.c0 + 1
+          }..${r.c1 + 1}`
+      )
+      .join("\n");
+  }
+  if (result.game === "wend") {
+    return result.words
+      .map((w) => `${w.word}: ${w.path.map(([r, c]) => `(${r + 1},${c + 1})`).join(" -> ")}`)
+      .join("\n");
+  }
+  if (result.game === "sumbreak") {
+    return result.steps
+      .filter((s) => s.move)
+      .map(
+        (s) =>
+          `${s.step}. ${s.move.src_label} (${s.move.from[0] + 1},${s.move.from[1] + 1}) -> ${
+            s.move.tgt_label
+          } (${s.move.to[0] + 1},${s.move.to[1] + 1}) = ${s.move.result}`
+      )
+      .join("\n");
+  }
+  return result.summary || "";
+}
+
 function openStage(gameId, { focusInput = false, showCached = true } = {}) {
   stopSumbreakTimer();
+  clearBoardKeyHandler();
   const game = getGame(gameId);
   if (!game) return;
   const changed = state.activeGameId !== gameId;
   state.activeGameId = gameId;
 
-  document.getElementById("stage").classList.remove("hidden");
+  document.getElementById("stage-welcome").classList.add("hidden");
+  document.getElementById("stage-content").classList.remove("hidden");
   document.getElementById("stage-dot").style.background = accentFor(gameId);
   document.getElementById("ws-title").textContent = game.name;
   document.getElementById("ws-hint").textContent = game.input_hint;
@@ -291,26 +384,42 @@ function openStage(gameId, { focusInput = false, showCached = true } = {}) {
 
   const cached = state.solutions[gameId];
   if (showCached && cached) {
-    if (changed || cached.inputText !== undefined) {
-      document.getElementById("ws-input").value = cached.inputText || "";
-    }
+    document.getElementById("ws-input").value = cached.inputText || "";
     showNotice(null, "");
     renderSolution(cached.source, cached.result);
-  } else if (changed) {
-    document.getElementById("ws-input").value = "";
-    document.getElementById("ws-summary").textContent = "";
-    document.getElementById("ws-timing").textContent = "";
-    showNotice(null, "");
-    setBadges({});
-    document.getElementById("solution-visual").innerHTML =
-      '<p class="empty-state">Choose Fetch live, try a sample board, or paste a puzzle to view its solution.</p>';
+    if (!focusInput) setInspectorOpen(false);
+  } else {
+    document.getElementById("ws-copy-btn").classList.add("hidden");
+    if (changed) {
+      document.getElementById("ws-input").value = "";
+      document.getElementById("ws-summary").textContent = "";
+      document.getElementById("ws-timing").textContent = "";
+      showNotice(null, "");
+      setBadges({});
+      document.getElementById("solution-visual").innerHTML =
+        '<p class="empty-state">Choose Fetch live, try a sample board, or open Input & OCR to view a solution.</p>';
+    }
+  }
+
+  if (focusInput) {
+    setInspectorOpen(true);
   }
 
   renderGamesGrid();
-  document.getElementById("stage").scrollIntoView({ behavior: "smooth", block: "nearest" });
+  renderStageTabs();
+  if (window.innerWidth <= 960) {
+    document.getElementById("stage").scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }
   if (focusInput) {
     document.getElementById("ws-input").focus();
   }
+}
+
+function stepStageGame(delta) {
+  if (!state.games.length) return;
+  const idx = state.games.findIndex((g) => g.id === state.activeGameId);
+  const nextIdx = idx === -1 ? 0 : (idx + delta + state.games.length) % state.games.length;
+  openStage(state.games[nextIdx].id, { showCached: true });
 }
 
 async function openAndFetch(gameId, { force = false } = {}) {
@@ -321,6 +430,7 @@ async function openAndFetch(gameId, { force = false } = {}) {
   }
 
   openStage(gameId, { showCached: false });
+  setInspectorOpen(false);
   setCardStatus(gameId, "", "Fetching from LinkedIn", true);
   showNotice("ok", "Opening anonymous incognito session to read the public puzzle board.");
 
@@ -348,6 +458,7 @@ async function openAndFetch(gameId, { force = false } = {}) {
   setCardStatus(gameId, "warn", "Needs screenshot or paste");
   showNotice("warn", msg);
   setBadges({});
+  setInspectorOpen(true);
 }
 
 async function openAndSolveSample(gameId) {
@@ -371,6 +482,7 @@ async function openAndSolveSample(gameId) {
     inputText: sampleText,
   };
   showNotice(null, "");
+  setInspectorOpen(false);
   setCardStatus(gameId, "ok", `Sample solved in ${data.result.elapsed_ms} ms`);
   renderSolution(data.source, data.result);
 }
@@ -445,8 +557,12 @@ async function handleScreenshotFile(file) {
       renderSolution("screenshot", data.result);
     } else {
       const detail = data.solve_error ? ` (${data.solve_error})` : "";
-      showNotice("warn", `${data.hint || "Check the extracted grid, then click Solve input."}${detail}`);
+      showNotice(
+        "warn",
+        `${data.hint || "Check the extracted grid, then click Solve input."}${detail}`
+      );
       setCardStatus(gameId, "", "Review extracted text");
+      setInspectorOpen(true);
     }
   } catch (err) {
     showNotice("error", err.message || "Could not process screenshot.");
@@ -457,8 +573,10 @@ async function handleScreenshotFile(file) {
 
 function renderSolution(source, result) {
   stopSumbreakTimer();
+  clearBoardKeyHandler();
   document.getElementById("ws-summary").textContent = result.summary || "";
   document.getElementById("ws-timing").textContent = `${result.elapsed_ms} ms`;
+  document.getElementById("ws-copy-btn").classList.remove("hidden");
   setBadges({ source, verified: result.verified, unique: result.unique });
 
   const container = document.getElementById("solution-visual");
@@ -472,6 +590,8 @@ function renderSolution(source, result) {
   else if (result.game === "sumbreak") renderSumbreak(container, result);
 }
 
+/* --- Queens --- */
+
 function renderQueens(container, data) {
   const n = data.size;
   const regionColors = {};
@@ -479,63 +599,129 @@ function renderQueens(container, data) {
   for (const row of data.grid) {
     for (const label of row) {
       if (!(label in regionColors)) {
-        regionColors[label] = PASTEL_PALETTE[idx % PASTEL_PALETTE.length];
+        regionColors[label] = REGION_VARS[idx % REGION_VARS.length];
         idx++;
       }
     }
   }
   const queenSet = new Set(data.queens.map(([r, c]) => `${r},${c}`));
+  let selectedQueen = null;
+  let showX = false;
+
+  const frame = el("div", { className: "board-frame" });
   const board = el("div", {
     className: "board-grid",
     style: `grid-template-columns: repeat(${n}, auto);`,
   });
+  const cells = [];
 
   for (let r = 0; r < n; r++) {
     for (let c = 0; c < n; c++) {
       const label = data.grid[r][c];
       const borders = [];
-      if (r > 0 && data.grid[r - 1][c] !== label) borders.push("border-top:2px solid #182230");
-      if (c > 0 && data.grid[r][c - 1] !== label) borders.push("border-left:2px solid #182230");
+      if (r > 0 && data.grid[r - 1][c] !== label)
+        borders.push("border-top:2.5px solid var(--board-region-line)");
+      if (c > 0 && data.grid[r][c - 1] !== label)
+        borders.push("border-left:2.5px solid var(--board-region-line)");
+      const isQueen = queenSet.has(`${r},${c}`);
       const cell = el("div", {
-        className: "board-cell",
+        className: `board-cell queen-cell${isQueen ? " is-queen" : ""}`,
         style: `background:${regionColors[label]};${borders.join(";")}`,
         title: `Row ${r + 1}, Column ${c + 1}`,
       });
-      if (queenSet.has(`${r},${c}`)) {
-        cell.appendChild(el("span", { className: "queen-crown", text: "♛" }));
+      if (isQueen) {
+        cell.appendChild(el("span", { className: "queen-halo", "aria-hidden": "true" }));
+        cell.insertAdjacentHTML("beforeend", CROWN_SVG);
+        cell.addEventListener("mouseenter", () => {
+          selectedQueen = [r, c];
+          syncHighlight();
+        });
+        cell.addEventListener("mouseleave", () => {
+          selectedQueen = null;
+          syncHighlight();
+        });
+      } else {
+        const xMark = el("span", { className: "queen-x hidden", text: "×" });
+        cell.appendChild(xMark);
       }
+      cells.push({ r, c, label, isQueen, node: cell });
       board.appendChild(cell);
     }
   }
 
+  function syncHighlight() {
+    for (const item of cells) {
+      item.node.classList.remove("attacked", "selected", "dimmed");
+      const x = item.node.querySelector(".queen-x");
+      if (x) x.classList.toggle("hidden", !showX);
+      if (selectedQueen) {
+        const [qr, qc] = selectedQueen;
+        if (item.r === qr && item.c === qc) {
+          item.node.classList.add("selected");
+        } else if (
+          item.r === qr ||
+          item.c === qc ||
+          item.label === data.grid[qr][qc] ||
+          (Math.abs(item.r - qr) <= 1 && Math.abs(item.c - qc) <= 1)
+        ) {
+          item.node.classList.add("attacked");
+        }
+      }
+    }
+  }
+
+  frame.appendChild(board);
+
+  const toggleBtn = el("button", {
+    className: "btn btn-sm btn-quiet",
+    type: "button",
+    text: "Show × marks",
+    onClick: () => {
+      showX = !showX;
+      toggleBtn.textContent = showX ? "Hide × marks" : "Show × marks";
+      syncHighlight();
+    },
+  });
+
   const coords = el(
     "div",
     { className: "chip-list" },
-    data.queens.map(([r, c]) => el("span", { className: "chip", text: `${r + 1}, ${c + 1}` }))
+    data.queens.map(([r, c]) => {
+      const chip = el("span", { className: "chip interactive", text: `R${r + 1} C${c + 1}` });
+      chip.addEventListener("mouseenter", () => {
+        selectedQueen = [r, c];
+        syncHighlight();
+      });
+      chip.addEventListener("mouseleave", () => {
+        selectedQueen = null;
+        syncHighlight();
+      });
+      return chip;
+    })
   );
-  container.appendChild(board);
+
+  container.appendChild(frame);
+  container.appendChild(el("div", { className: "board-toolbar" }, [toggleBtn]));
   container.appendChild(coords);
 }
 
+/* --- Zip --- */
+
 function renderZip(container, data) {
   const { rows, cols, numbers, walls, path } = data;
-  const cellSize = window.innerWidth <= 520 ? 38 : 48;
+  const maxBoard = state.inspectorOpen ? 50 : 62;
+  const cellSize = window.innerWidth <= 600 ? 38 : Math.min(maxBoard, Math.floor(500 / Math.max(rows, cols)));
   const waypointMap = {};
+  const maxWaypoint = Math.max(...Object.keys(numbers).map(Number));
   for (const [num, [r, c]] of Object.entries(numbers)) {
-    waypointMap[`${r},${c}`] = num;
+    waypointMap[`${r},${c}`] = Number(num);
   }
   const stepMap = {};
   path.forEach(([r, c], i) => {
     stepMap[`${r},${c}`] = i + 1;
   });
 
-  const wallRight = new Set();
-  const wallBottom = new Set();
-  for (const [[r1, c1], [r2, c2]] of walls) {
-    if (r1 === r2) wallRight.add(`${r1},${Math.min(c1, c2)}`);
-    else wallBottom.add(`${Math.min(r1, r2)},${c1}`);
-  }
-
+  const frame = el("div", { className: "board-frame" });
   const wrap = el("div", { className: "svg-board-wrap" });
   const board = el("div", {
     className: "board-grid",
@@ -545,12 +731,15 @@ function renderZip(container, data) {
   for (let r = 0; r < rows; r++) {
     for (let c = 0; c < cols; c++) {
       const key = `${r},${c}`;
-      const styles = [`width:${cellSize}px`, `height:${cellSize}px`];
-      if (wallRight.has(key)) styles.push("border-right:4px solid #101828");
-      if (wallBottom.has(key)) styles.push("border-bottom:4px solid #101828");
-      const cell = el("div", { className: "board-cell", style: styles.join(";") });
+      const cell = el("div", {
+        className: "board-cell",
+        style: `width:${cellSize}px;height:${cellSize}px;`,
+        title: `Step ${stepMap[key]} — Row ${r + 1}, Column ${c + 1}`,
+      });
       if (key in waypointMap) {
-        cell.appendChild(el("span", { className: "zip-badge", text: waypointMap[key] }));
+        const wp = waypointMap[key];
+        const cls = wp === 1 ? "zip-badge start" : wp === maxWaypoint ? "zip-badge end" : "zip-badge";
+        cell.appendChild(el("span", { className: cls, text: String(wp) }));
       } else {
         cell.appendChild(el("span", { className: "zip-step", text: String(stepMap[key]) }));
       }
@@ -559,40 +748,106 @@ function renderZip(container, data) {
   }
 
   const svgNS = "http://www.w3.org/2000/svg";
+  const wPx = cols * cellSize;
+  const hPx = rows * cellSize;
   const svg = document.createElementNS(svgNS, "svg");
   svg.setAttribute("class", "svg-overlay");
-  svg.setAttribute("width", String(cols * cellSize));
-  svg.setAttribute("height", String(rows * cellSize));
-  svg.setAttribute("viewBox", `0 0 ${cols * cellSize} ${rows * cellSize}`);
+  svg.setAttribute("width", String(wPx));
+  svg.setAttribute("height", String(hPx));
+  svg.setAttribute("viewBox", `0 0 ${wPx} ${hPx}`);
+
+  const defs = document.createElementNS(svgNS, "defs");
+  const grad = document.createElementNS(svgNS, "linearGradient");
+  grad.setAttribute("id", "zip-ribbon-grad");
+  grad.setAttribute("x1", "0%");
+  grad.setAttribute("y1", "0%");
+  grad.setAttribute("x2", "100%");
+  grad.setAttribute("y2", "100%");
+  const s1 = document.createElementNS(svgNS, "stop");
+  s1.setAttribute("offset", "0%");
+  s1.setAttribute("stop-color", "#0066ff");
+  const s2 = document.createElementNS(svgNS, "stop");
+  s2.setAttribute("offset", "100%");
+  s2.setAttribute("stop-color", "#0ea5e9");
+  grad.append(s1, s2);
+  defs.appendChild(grad);
+  svg.appendChild(defs);
 
   const points = path
     .map(([r, c]) => `${c * cellSize + cellSize / 2},${r * cellSize + cellSize / 2}`)
     .join(" ");
-  const poly = document.createElementNS(svgNS, "polyline");
   const totalLen = Math.max(100, (path.length - 1) * cellSize);
-  poly.setAttribute("points", points);
-  poly.setAttribute("fill", "none");
-  poly.setAttribute("stroke", "rgba(0, 102, 255, 0.5)");
-  poly.setAttribute("stroke-width", String(Math.max(8, cellSize * 0.28)));
-  poly.setAttribute("stroke-linecap", "round");
-  poly.setAttribute("stroke-linejoin", "round");
-  poly.setAttribute("class", "path-draw");
-  poly.style.strokeDasharray = String(totalLen);
-  poly.style.setProperty("--path-len", String(totalLen));
-  svg.appendChild(poly);
+
+  const ribbon = document.createElementNS(svgNS, "polyline");
+  ribbon.setAttribute("points", points);
+  ribbon.setAttribute("fill", "none");
+  ribbon.setAttribute("stroke", "url(#zip-ribbon-grad)");
+  ribbon.setAttribute("stroke-opacity", "0.52");
+  ribbon.setAttribute("stroke-width", String(Math.max(10, cellSize * 0.34)));
+  ribbon.setAttribute("stroke-linecap", "round");
+  ribbon.setAttribute("stroke-linejoin", "round");
+  ribbon.setAttribute("class", "path-draw");
+  ribbon.style.strokeDasharray = String(totalLen);
+  ribbon.style.setProperty("--path-len", String(totalLen));
+  svg.appendChild(ribbon);
+
+  // Render crisp rounded walls on blocked edges
+  for (const [[r1, c1], [r2, c2]] of walls) {
+    const line = document.createElementNS(svgNS, "line");
+    if (r1 === r2) {
+      const x = (Math.max(c1, c2)) * cellSize;
+      line.setAttribute("x1", String(x));
+      line.setAttribute("x2", String(x));
+      line.setAttribute("y1", String(r1 * cellSize + 3));
+      line.setAttribute("y2", String((r1 + 1) * cellSize - 3));
+    } else {
+      const y = (Math.max(r1, r2)) * cellSize;
+      line.setAttribute("x1", String(c1 * cellSize + 3));
+      line.setAttribute("x2", String((c1 + 1) * cellSize - 3));
+      line.setAttribute("y1", String(y));
+      line.setAttribute("y2", String(y));
+    }
+    line.setAttribute("stroke", "var(--board-zip-wall)");
+    line.setAttribute("stroke-width", "6");
+    line.setAttribute("stroke-linecap", "round");
+    svg.appendChild(line);
+  }
 
   wrap.appendChild(board);
   wrap.appendChild(svg);
-  container.appendChild(wrap);
+  frame.appendChild(wrap);
+
+  const replayBtn = el("button", {
+    className: "btn btn-sm btn-quiet",
+    type: "button",
+    text: "Replay path",
+    onClick: () => {
+      ribbon.classList.remove("path-draw");
+      void ribbon.getBoundingClientRect();
+      ribbon.classList.add("path-draw");
+    },
+  });
+
+  container.appendChild(frame);
+  container.appendChild(el("div", { className: "board-toolbar" }, [replayBtn]));
 }
 
+/* --- Mini Sudoku --- */
+
 function renderMiniSudoku(container, data) {
+  let activeDigit = null;
+  let activeCell = null;
+
+  const frame = el("div", { className: "board-frame" });
   const board = el("div", {
     className: "board-grid",
     style: "grid-template-columns: repeat(6, auto);",
   });
+  const cells = [];
+
   for (let r = 0; r < 6; r++) {
     for (let c = 0; c < 6; c++) {
+      const val = data.solution[r][c];
       const isClue = data.puzzle[r][c] !== 0;
       const classes = [
         "board-cell",
@@ -603,91 +858,178 @@ function renderMiniSudoku(container, data) {
       ]
         .filter(Boolean)
         .join(" ");
-      board.appendChild(el("div", { className: classes, text: String(data.solution[r][c]) }));
+      const node = el("div", { className: classes, text: String(val) });
+      node.addEventListener("click", () => {
+        if (activeDigit === val && activeCell && activeCell[0] === r && activeCell[1] === c) {
+          activeDigit = null;
+          activeCell = null;
+        } else {
+          activeDigit = val;
+          activeCell = [r, c];
+        }
+        syncHighlight();
+      });
+      cells.push({ r, c, val, node });
+      board.appendChild(node);
     }
   }
-  container.appendChild(board);
+
+  const digitButtons = [];
+  const digitBar = el("div", { className: "digit-bar", role: "group", "aria-label": "Highlight digit" });
+  for (let d = 1; d <= 6; d++) {
+    const btn = el("button", {
+      className: "digit-btn",
+      type: "button",
+      text: String(d),
+      onClick: () => {
+        activeCell = null;
+        activeDigit = activeDigit === d ? null : d;
+        syncHighlight();
+      },
+    });
+    digitButtons.push({ d, btn });
+    digitBar.appendChild(btn);
+  }
+
+  function syncHighlight() {
+    for (const item of cells) {
+      item.node.classList.remove("match", "peer");
+      if (activeCell) {
+        const [ar, ac] = activeCell;
+        const sameBox =
+          Math.floor(item.r / 2) === Math.floor(ar / 2) &&
+          Math.floor(item.c / 3) === Math.floor(ac / 3);
+        if (item.r === ar || item.c === ac || sameBox) {
+          item.node.classList.add("peer");
+        }
+      }
+      if (activeDigit !== null && item.val === activeDigit) {
+        item.node.classList.add("match");
+      }
+    }
+    for (const item of digitButtons) {
+      item.btn.classList.toggle("active", activeDigit === item.d);
+    }
+  }
+
+  frame.appendChild(board);
+  container.appendChild(frame);
+  container.appendChild(digitBar);
 }
+
+/* --- Patches (Island Rectangles) --- */
 
 function renderPatches(container, data) {
   const { rows, cols, rects } = data;
-  const owner = Array.from({ length: rows }, () => Array(cols).fill(-1));
-  const clueAt = {};
-  const shapeCode = { square: "S", wide: "W", tall: "T", any: "A" };
+  const maxDim = Math.max(rows, cols);
+  const cellSize = window.innerWidth <= 600 ? 38 : Math.min(62, Math.floor(480 / maxDim));
+  const gap = 3;
+  let activeIdx = null;
+
+  const canvas = el("div", { className: "patches-canvas" });
+  const inner = el("div", {
+    className: "patches-inner",
+    style: `width:${cols * cellSize + gap}px;height:${rows * cellSize + gap}px;`,
+  });
+
+  const islands = [];
+  const chips = [];
 
   rects.forEach((rect, idx) => {
-    for (let r = rect.r0; r <= rect.r1; r++) {
-      for (let c = rect.c0; c <= rect.c1; c++) {
-        owner[r][c] = idx;
-      }
-    }
-    const areaText = rect.area == null ? "?" : String(rect.area);
-    clueAt[`${rect.clue_row},${rect.clue_col}`] = `${areaText}${shapeCode[rect.shape] || ""}`;
+    const color = REGION_VARS[idx % REGION_VARS.length];
+    const left = rect.c0 * cellSize + gap;
+    const top = rect.r0 * cellSize + gap;
+    const width = rect.width * cellSize - gap;
+    const height = rect.height * cellSize - gap;
+
+    const badge = el("span", {
+      className: "patch-badge",
+      html: `${PATCH_SHAPE_SVGS[rect.shape] || ""}${
+        rect.area == null ? "" : `<span>${rect.area}</span>`
+      }`,
+    });
+
+    const island = el(
+      "div",
+      {
+        className: "patch-island",
+        style: `left:${left}px;top:${top}px;width:${width}px;height:${height}px;background:${color};`,
+        title: `${rect.height}×${rect.width} patch (${rect.shape}${
+          rect.area == null ? "" : `, ${rect.area}`
+        })`,
+        onMouseenter: () => setFocus(idx),
+        onMouseleave: () => setFocus(null),
+      },
+      [badge]
+    );
+    islands.push(island);
+    inner.appendChild(island);
+
+    const shapeLabel = { square: "Square", wide: "Wide", tall: "Tall", any: "Any" }[rect.shape] || rect.shape;
+    const chip = el("span", {
+      className: "chip interactive",
+      style: `background:${color};color:var(--board-ink);border-color:var(--patch-island-border)`,
+      text: `${rect.area == null ? "?" : rect.area} ${shapeLabel} (${rect.height}×${rect.width})`,
+      onMouseenter: () => setFocus(idx),
+      onMouseleave: () => setFocus(null),
+    });
+    chips.push(chip);
   });
 
-  const board = el("div", {
-    className: "board-grid",
-    style: `grid-template-columns: repeat(${cols}, auto);`,
-  });
-  for (let r = 0; r < rows; r++) {
-    for (let c = 0; c < cols; c++) {
-      const id = owner[r][c];
-      const styles = [`background:${PASTEL_PALETTE[id % PASTEL_PALETTE.length]}`];
-      if (r > 0 && owner[r - 1][c] !== id) styles.push("border-top:2.5px solid #182230");
-      if (c > 0 && owner[r][c - 1] !== id) styles.push("border-left:2.5px solid #182230");
-      const cell = el("div", { className: "board-cell", style: styles.join(";") });
-      const key = `${r},${c}`;
-      if (key in clueAt) {
-        cell.appendChild(el("span", { className: "patch-clue", text: clueAt[key] }));
-      }
-      board.appendChild(cell);
-    }
+  function setFocus(idx) {
+    activeIdx = idx;
+    islands.forEach((node, i) => {
+      node.classList.toggle("active", activeIdx === i);
+      node.classList.toggle("dimmed", activeIdx !== null && activeIdx !== i);
+    });
+    chips.forEach((node, i) => {
+      node.classList.toggle("active", activeIdx === i);
+    });
   }
 
-  const legend = el(
-    "div",
-    { className: "chip-list" },
-    rects.map((rect, idx) =>
-      el("span", {
-        className: "chip",
-        style: `background:${PASTEL_PALETTE[idx % PASTEL_PALETTE.length]};color:#101828;border-color:rgba(16,24,40,.14)`,
-        text: `${rect.area == null ? "?" : rect.area}${shapeCode[rect.shape] || ""} ${rect.height}×${
-          rect.width
-        } (${rect.r0 + 1}, ${rect.c0 + 1})`,
-      })
-    )
-  );
-  container.appendChild(board);
-  container.appendChild(legend);
+  canvas.appendChild(inner);
+  container.appendChild(canvas);
+  container.appendChild(el("div", { className: "chip-list" }, chips));
 }
+
+/* --- Wend --- */
 
 function renderWend(container, data) {
   const { rows, cols, grid, words } = data;
-  const cellSize = window.innerWidth <= 520 ? 38 : 48;
+  const maxDim = Math.max(rows, cols);
+  const cellSize = window.innerWidth <= 600 ? 38 : Math.min(62, Math.floor(480 / maxDim));
   const owner = Array.from({ length: rows }, () => Array(cols).fill(-1));
   words.forEach((w, idx) => {
     for (const [r, c] of w.path) owner[r][c] = idx;
   });
+  let focusIdx = null;
 
+  const frame = el("div", { className: "board-frame" });
   const wrap = el("div", { className: "svg-board-wrap" });
   const board = el("div", {
     className: "board-grid",
     style: `grid-template-columns: repeat(${cols}, ${cellSize}px);`,
   });
 
+  const cellNodes = [];
   for (let r = 0; r < rows; r++) {
     for (let c = 0; c < cols; c++) {
       const ch = grid[r][c];
       const idx = owner[r][c];
-      const isWall = ch === "#" || ch === "." || ch === "_";
-      const bg = isWall ? "" : PASTEL_PALETTE[idx % PASTEL_PALETTE.length];
+      const isWall = !ch || ch === "#" || ch === "." || ch === "_";
+      const bg = isWall ? "" : REGION_VARS[idx % REGION_VARS.length];
       const cell = el("div", {
-        className: `board-cell${isWall ? " wend-wall" : ""}`,
+        className: `board-cell wend-cell${isWall ? " wend-wall" : ""}`,
         style: `width:${cellSize}px;height:${cellSize}px;${bg ? `background:${bg};` : ""}`,
       });
+      let letter = null;
       if (!isWall) {
-        cell.appendChild(el("span", { className: "wend-letter", text: ch }));
+        letter = el("span", { className: "wend-letter", text: ch });
+        cell.appendChild(letter);
+        cell.addEventListener("mouseenter", () => setFocus(idx));
+        cell.addEventListener("mouseleave", () => setFocus(null));
       }
+      cellNodes.push({ idx, isWall, letter });
       board.appendChild(cell);
     }
   }
@@ -699,8 +1041,10 @@ function renderWend(container, data) {
   svg.setAttribute("height", String(rows * cellSize));
   svg.setAttribute("viewBox", `0 0 ${cols * cellSize} ${rows * cellSize}`);
 
+  const pathGroups = [];
   words.forEach((w, idx) => {
     const color = PATH_PALETTE[idx % PATH_PALETTE.length];
+    const g = document.createElementNS(svgNS, "g");
     const pts = w.path
       .map(([r, c]) => `${c * cellSize + cellSize / 2},${r * cellSize + cellSize / 2}`)
       .join(" ");
@@ -710,38 +1054,85 @@ function renderWend(container, data) {
     poly.setAttribute("fill", "none");
     poly.setAttribute("stroke", color);
     poly.setAttribute("stroke-opacity", "0.34");
-    poly.setAttribute("stroke-width", String(Math.max(10, cellSize * 0.34)));
+    poly.setAttribute("stroke-width", String(Math.max(12, cellSize * 0.36)));
     poly.setAttribute("stroke-linecap", "round");
     poly.setAttribute("stroke-linejoin", "round");
     poly.setAttribute("class", "path-draw");
     poly.style.strokeDasharray = String(len);
     poly.style.setProperty("--path-len", String(len));
-    svg.appendChild(poly);
+    g.appendChild(poly);
+
+    // Subtle start-letter marker dot
+    const [sr, sc] = w.path[0];
+    const startDot = document.createElementNS(svgNS, "circle");
+    startDot.setAttribute("cx", String(sc * cellSize + cellSize / 2));
+    startDot.setAttribute("cy", String(sr * cellSize + cellSize / 2));
+    startDot.setAttribute("r", String(Math.max(12, cellSize * 0.3)));
+    startDot.setAttribute("fill", "none");
+    startDot.setAttribute("stroke", color);
+    startDot.setAttribute("stroke-width", "2.2");
+    g.appendChild(startDot);
+
+    svg.appendChild(g);
+    pathGroups.push(g);
   });
+
+  const pills = words.map((w, idx) =>
+    el("button", {
+      className: "wend-word-pill",
+      type: "button",
+      style: `background:${REGION_VARS[idx % REGION_VARS.length]};border-color:${
+        PATH_PALETTE[idx % PATH_PALETTE.length]
+      }`,
+      text: `${w.word} (${w.length})`,
+      onClick: () => setFocus(focusIdx === idx ? null : idx),
+      onMouseenter: () => setFocus(idx),
+      onMouseleave: () => setFocus(null),
+    })
+  );
+
+  function setFocus(idx) {
+    focusIdx = idx;
+    cellNodes.forEach(({ idx: ownerIdx, letter }) => {
+      if (letter) {
+        letter.classList.toggle("wend-dim", focusIdx !== null && ownerIdx !== focusIdx);
+      }
+    });
+    pathGroups.forEach((g, i) => {
+      g.style.opacity = focusIdx === null || focusIdx === i ? "1" : "0.14";
+    });
+    pills.forEach((p, i) => {
+      p.classList.toggle("active", focusIdx === i);
+      p.classList.toggle("dimmed", focusIdx !== null && focusIdx !== i);
+    });
+  }
 
   wrap.appendChild(board);
   wrap.appendChild(svg);
+  frame.appendChild(wrap);
+  container.appendChild(frame);
+  container.appendChild(el("div", { className: "chip-list" }, pills));
+}
 
-  const list = el(
-    "div",
-    { className: "chip-list" },
-    words.map((w, idx) =>
-      el("span", {
-        className: "wend-word-pill",
-        style: `background:${PASTEL_PALETTE[idx % PASTEL_PALETTE.length]};border-color:${
-          PATH_PALETTE[idx % PATH_PALETTE.length]
-        }`,
-        text: `${w.word} (${w.length})`,
-      })
-    )
-  );
-  container.appendChild(wrap);
-  container.appendChild(list);
+/* --- Sumbreak (Circular Bubble Tiles + Arrow Overlay) --- */
+
+function bubbleStyleFor(cellData) {
+  if (cellData.kind === "op") return "background:var(--sb-op-bg);color:var(--sb-op-ink);";
+  const v = Math.abs(cellData.value || 0);
+  if (v <= 1) return "background:var(--sb-1-bg);color:var(--sb-1-ink);";
+  if (v === 2) return "background:var(--sb-2-bg);color:var(--sb-2-ink);";
+  if (v === 4) return "background:var(--sb-4-bg);color:var(--sb-4-ink);";
+  if (v === 8) return "background:var(--sb-8-bg);color:var(--sb-8-ink);";
+  if (v === 16) return "background:var(--sb-16-bg);color:var(--sb-16-ink);";
+  if (v === 32) return "background:var(--sb-32-bg);color:var(--sb-32-ink);";
+  return "background:var(--sb-hi-bg);color:var(--sb-hi-ink);";
 }
 
 function renderSumbreak(container, data) {
   let current = 0;
   const maxStep = data.steps.length - 1;
+  const slotSize = window.innerWidth <= 600 ? 46 : 64;
+  const gap = 12;
 
   const finalBanner = el("div", {
     className: "sb-final-pill",
@@ -749,7 +1140,7 @@ function renderSumbreak(container, data) {
       data.final_pos[1] + 1
     }`,
   });
-  const boardWrap = el("div");
+  const boardHost = el("div");
   const moveLabel = el("div", { className: "sb-move-readout" });
   const scrubber = el("input", {
     className: "sb-scrubber",
@@ -763,42 +1154,148 @@ function renderSumbreak(container, data) {
   const playBtn = el("button", { className: "btn btn-sm btn-primary", type: "button", text: "Play" });
   const nextBtn = el("button", { className: "btn btn-sm btn-quiet", type: "button", text: "Next" });
   const stepCounter = el("span", { className: "timing" });
+  const history = el("div", { className: "sb-history" });
+
+  const stepChips = [];
+  for (let i = 1; i <= maxStep; i++) {
+    const mv = data.steps[i].move;
+    const chip = el("button", {
+      className: "sb-step-chip",
+      type: "button",
+      text: `${i}: ${mv.src_label}→${mv.result}`,
+      onClick: () => {
+        stopSumbreakTimer();
+        playBtn.textContent = "Play";
+        current = i;
+        draw();
+      },
+    });
+    stepChips.push(chip);
+    history.appendChild(chip);
+  }
 
   function draw() {
     const snap = data.steps[current];
     const nextMove = current < maxStep ? data.steps[current + 1].move : null;
-    const board = el("div", {
-      className: "board-grid",
-      style: `grid-template-columns: repeat(${data.cols}, auto);`,
+
+    const boardWrap = el("div", { className: "sb-board-wrap" });
+    const inner = el("div", { className: "svg-board-wrap" });
+    const grid = el("div", {
+      className: "sb-grid",
+      style: `grid-template-columns: repeat(${data.cols}, ${slotSize}px);gap:${gap}px;`,
     });
+
     for (let r = 0; r < data.rows; r++) {
       for (let c = 0; c < data.cols; c++) {
         const cellData = snap.board[r][c];
-        const cls = ["board-cell"];
-        if (cellData.kind === "empty") cls.push("sb-cell-empty");
-        else if (cellData.kind === "op") cls.push("sb-cell-op");
-        else cls.push("sb-cell-num");
-        if (nextMove && nextMove.from[0] === r && nextMove.from[1] === c) cls.push("sb-cell-src");
-        if (nextMove && nextMove.to[0] === r && nextMove.to[1] === c) cls.push("sb-cell-tgt");
-        board.appendChild(el("div", { className: cls.join(" "), text: cellData.label }));
+        const slot = el("div", {
+          className: "sb-slot",
+          style: `width:${slotSize}px;height:${slotSize}px;`,
+        });
+        if (cellData.kind !== "empty") {
+          const isSrc = nextMove && nextMove.from[0] === r && nextMove.from[1] === c;
+          const isTgt = nextMove && nextMove.to[0] === r && nextMove.to[1] === c;
+          slot.appendChild(
+            el("div", {
+              className: `sb-bubble${isSrc ? " src" : ""}${isTgt ? " tgt" : ""}`,
+              style: bubbleStyleFor(cellData),
+              text: cellData.label,
+            })
+          );
+        }
+        grid.appendChild(slot);
       }
     }
-    boardWrap.innerHTML = "";
-    boardWrap.appendChild(board);
-    scrubber.value = String(current);
+
+    inner.appendChild(grid);
 
     if (nextMove) {
-      moveLabel.textContent = `Move ${nextMove.src_label} (${nextMove.from[0] + 1}, ${
+      const svgNS = "http://www.w3.org/2000/svg";
+      const wPx = data.cols * slotSize + (data.cols - 1) * gap;
+      const hPx = data.rows * slotSize + (data.rows - 1) * gap;
+      const svg = document.createElementNS(svgNS, "svg");
+      svg.setAttribute("class", "svg-overlay sb-arrow-overlay");
+      svg.setAttribute("width", String(wPx));
+      svg.setAttribute("height", String(hPx));
+      svg.setAttribute("viewBox", `0 0 ${wPx} ${hPx}`);
+
+      const defs = document.createElementNS(svgNS, "defs");
+      const marker = document.createElementNS(svgNS, "marker");
+      marker.setAttribute("id", "sb-arrow");
+      marker.setAttribute("markerWidth", "8");
+      marker.setAttribute("markerHeight", "8");
+      marker.setAttribute("refX", "6");
+      marker.setAttribute("refY", "4");
+      marker.setAttribute("orient", "auto");
+      const head = document.createElementNS(svgNS, "path");
+      head.setAttribute("d", "M0,1 L7,4 L0,7 Z");
+      head.setAttribute("fill", "#d97706");
+      marker.appendChild(head);
+      defs.appendChild(marker);
+      svg.appendChild(defs);
+
+      const x1 = nextMove.from[1] * (slotSize + gap) + slotSize / 2;
+      const y1 = nextMove.from[0] * (slotSize + gap) + slotSize / 2;
+      const x2 = nextMove.to[1] * (slotSize + gap) + slotSize / 2;
+      const y2 = nextMove.to[0] * (slotSize + gap) + slotSize / 2;
+      const dx = x2 - x1;
+      const dy = y2 - y1;
+      const dist = Math.hypot(dx, dy) || 1;
+      const trim = slotSize * 0.22;
+
+      const line = document.createElementNS(svgNS, "line");
+      line.setAttribute("x1", String(x1 + (dx / dist) * trim));
+      line.setAttribute("y1", String(y1 + (dy / dist) * trim));
+      line.setAttribute("x2", String(x2 - (dx / dist) * (slotSize * 0.3)));
+      line.setAttribute("y2", String(y2 - (dy / dist) * (slotSize * 0.3)));
+      line.setAttribute("stroke", "#f59e0b");
+      line.setAttribute("stroke-width", "4.5");
+      line.setAttribute("stroke-linecap", "round");
+      line.setAttribute("marker-end", "url(#sb-arrow)");
+      svg.appendChild(line);
+
+      inner.appendChild(svg);
+      moveLabel.textContent = `Drag ${nextMove.src_label} (${nextMove.from[0] + 1}, ${
         nextMove.from[1] + 1
       }) onto ${nextMove.tgt_label} (${nextMove.to[0] + 1}, ${nextMove.to[1] + 1}) = ${
         nextMove.result
       }`;
     } else {
-      moveLabel.textContent = `Finished with a single tile: ${data.final_value}`;
+      moveLabel.textContent = `Done! Single tile remaining: ${data.final_value}`;
     }
+
+    boardWrap.appendChild(inner);
+    boardHost.innerHTML = "";
+    boardHost.appendChild(boardWrap);
+    scrubber.value = String(current);
     stepCounter.textContent = `${current} / ${maxStep}`;
     prevBtn.disabled = current === 0;
     nextBtn.disabled = current === maxStep;
+    stepChips.forEach((chip, i) => {
+      const stepNum = i + 1;
+      chip.classList.toggle("active", stepNum === current);
+      chip.classList.toggle("done", stepNum < current);
+    });
+  }
+
+  function togglePlay() {
+    if (state.sbTimer !== null) {
+      stopSumbreakTimer();
+      playBtn.textContent = "Play";
+      return;
+    }
+    if (current >= maxStep) current = 0;
+    playBtn.textContent = "Pause";
+    draw();
+    state.sbTimer = setInterval(() => {
+      if (current < maxStep) {
+        current++;
+        draw();
+      } else {
+        stopSumbreakTimer();
+        playBtn.textContent = "Play";
+      }
+    }, 780);
   }
 
   scrubber.addEventListener("input", () => {
@@ -823,33 +1320,36 @@ function renderSumbreak(container, data) {
       draw();
     }
   });
-  playBtn.addEventListener("click", () => {
-    if (state.sbTimer !== null) {
+  playBtn.addEventListener("click", togglePlay);
+
+  state.sbKeyHandler = (e) => {
+    const tag = (e.target && e.target.tagName) || "";
+    if (tag === "TEXTAREA" || tag === "INPUT") return;
+    if (e.key === "ArrowLeft" && current > 0) {
       stopSumbreakTimer();
       playBtn.textContent = "Play";
-      return;
+      current--;
+      draw();
+    } else if (e.key === "ArrowRight" && current < maxStep) {
+      stopSumbreakTimer();
+      playBtn.textContent = "Play";
+      current++;
+      draw();
+    } else if (e.key === " ") {
+      e.preventDefault();
+      togglePlay();
     }
-    if (current >= maxStep) current = 0;
-    playBtn.textContent = "Pause";
-    draw();
-    state.sbTimer = setInterval(() => {
-      if (current < maxStep) {
-        current++;
-        draw();
-      } else {
-        stopSumbreakTimer();
-        playBtn.textContent = "Play";
-      }
-    }, 800);
-  });
+  };
+  document.addEventListener("keydown", state.sbKeyHandler);
 
   container.appendChild(finalBanner);
-  container.appendChild(boardWrap);
+  container.appendChild(boardHost);
   container.appendChild(moveLabel);
   container.appendChild(scrubber);
   container.appendChild(
     el("div", { className: "sb-controls" }, [prevBtn, playBtn, nextBtn, stepCounter])
   );
+  container.appendChild(history);
   draw();
 }
 
@@ -898,9 +1398,12 @@ async function fetchAllSix() {
 
 function closeStage() {
   stopSumbreakTimer();
+  clearBoardKeyHandler();
   state.activeGameId = null;
-  document.getElementById("stage").classList.add("hidden");
+  document.getElementById("stage-content").classList.add("hidden");
+  document.getElementById("stage-welcome").classList.remove("hidden");
   renderGamesGrid();
+  renderStageTabs();
 }
 
 async function init() {
@@ -912,12 +1415,34 @@ async function init() {
   state.games = data.games || [];
   updateProgress();
   renderGamesGrid();
+  renderStageTabs();
 
   document.getElementById("theme-toggle").addEventListener("click", () => {
     applyTheme(state.theme === "dark" ? "light" : "dark");
   });
   document.getElementById("fetch-all-btn").addEventListener("click", fetchAllSix);
+  document.getElementById("welcome-fetch-all").addEventListener("click", fetchAllSix);
   document.getElementById("ws-close-btn").addEventListener("click", closeStage);
+  document.getElementById("stage-prev-btn").addEventListener("click", () => stepStageGame(-1));
+  document.getElementById("stage-next-btn").addEventListener("click", () => stepStageGame(1));
+  document.getElementById("ws-toggle-input-btn").addEventListener("click", () => {
+    setInspectorOpen(!state.inspectorOpen);
+  });
+  document.getElementById("ws-copy-btn").addEventListener("click", async () => {
+    const cached = state.activeGameId && state.solutions[state.activeGameId];
+    if (!cached) return;
+    const text = formatAnswerForCopy(cached.result);
+    const btn = document.getElementById("ws-copy-btn");
+    try {
+      await navigator.clipboard.writeText(text);
+      btn.textContent = "Copied!";
+      setTimeout(() => {
+        btn.textContent = "Copy answer";
+      }, 1400);
+    } catch {
+      showNotice("warn", "Could not access clipboard. Copy from the input box instead.");
+    }
+  });
   document.getElementById("ws-fetch-btn").addEventListener("click", () => {
     if (state.activeGameId) openAndFetch(state.activeGameId, { force: true });
   });
@@ -931,8 +1456,12 @@ async function init() {
   document.getElementById("ws-solve-btn").addEventListener("click", solveCurrentInput);
 
   document.addEventListener("keydown", (e) => {
+    const tag = (e.target && e.target.tagName) || "";
     if (e.key === "Escape" && state.activeGameId) {
       closeStage();
+    } else if (tag !== "TEXTAREA" && tag !== "INPUT" && state.activeGameId) {
+      if (e.key === "[") stepStageGame(-1);
+      else if (e.key === "]") stepStageGame(1);
     }
   });
 
