@@ -32,13 +32,17 @@
           </div>
         </div>
 
-        <span class="privacy-chip" title="No database, no cookies, no localStorage, Cache-Control: no-store">
+        <span class="privacy-chip" title="Held only in server RAM — cleared on restart, hard refresh, or Clear cache. Zero files, cookies, or DB.">
           <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <rect x="4" y="11" width="16" height="10" rx="2"/>
             <path d="M8 11V7a4 4 0 0 1 8 0v4"/>
           </svg>
-          In memory only
+          RAM only · No disk
         </span>
+
+        <button id="clear-cache-btn" class="btn btn-sm btn-quiet" type="button" title="Flush cached boards from server RAM">
+          Clear cache
+        </button>
 
         <button id="theme-toggle" class="icon-btn" type="button" aria-label="Switch color theme" title="Switch color theme">
           <svg id="theme-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></svg>

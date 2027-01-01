@@ -14,6 +14,7 @@ from __future__ import annotations
 import argparse
 import subprocess
 import sys
+import threading
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
@@ -69,11 +70,15 @@ def create_app(
     fastapi_app = FastAPI(
         title="Puzzle Desk API",
         description=(
-            "Stateless, zero-storage API for solving Queens, Zip, Mini Sudoku, "
+            "Stateless on disk, RAM-only session API for solving Queens, Zip, Mini Sudoku, "
             "Patches, Wend, and Sumbreak using incognito guest fetches or local OCR."
         ),
-        version="2.1.0",
+        version="2.2.0",
     )
+
+    # Strictly in-process RAM cache (never written to disk; wiped on server restart or flush).
+    cache_lock = threading.Lock()
+    ram_cache: Dict[str, Dict[str, Any]] = {}
 
     @fastapi_app.middleware("http")
     async def no_store_headers(request: Request, call_next: Callable[..., Any]) -> Any:
@@ -106,7 +111,28 @@ def create_app(
 
     @fastapi_app.get("/api/health")
     async def health_check() -> Dict[str, Any]:
-        return {"ok": True, "storage": "none", "games": len(GAME_ORDER)}
+        with cache_lock:
+            cached_count = len(ram_cache)
+        return {
+            "ok": True,
+            "storage": "ram_only",
+            "cached_games": cached_count,
+            "games": len(GAME_ORDER),
+        }
+
+    @fastapi_app.get("/api/cache")
+    async def get_cache() -> Dict[str, Any]:
+        with cache_lock:
+            entries = dict(ram_cache)
+        return {"ok": True, "storage": "ram_only", "entries": entries}
+
+    @fastapi_app.delete("/api/cache")
+    @fastapi_app.post("/api/cache/clear")
+    async def clear_cache() -> Dict[str, Any]:
+        with cache_lock:
+            cleared = len(ram_cache)
+            ram_cache.clear()
+        return {"ok": True, "cleared": cleared}
 
     @fastapi_app.get("/api/games")
     async def list_games() -> Dict[str, Any]:
@@ -121,7 +147,7 @@ def create_app(
             }
             for gid in GAME_ORDER
         ]
-        return {"ok": True, "storage": "none", "games": games_list}
+        return {"ok": True, "storage": "ram_only", "games": games_list}
 
     @fastapi_app.get("/api/sample/{game_id}")
     async def get_sample(game_id: str) -> Any:
@@ -146,15 +172,42 @@ def create_app(
             if len(text.encode("utf-8")) > MAX_BODY_BYTES:
                 raise ValueError("Request body is too large.")
             result = await run_in_threadpool(solve_game, game_id, text, payload.words)
+            with cache_lock:
+                ram_cache[game_id] = {
+                    "source": source,
+                    "result": result,
+                    "inputText": text,
+                }
             return {"ok": True, "source": source, "result": result}
         except ValueError as exc:
             return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
 
     @fastapi_app.post("/api/fetch-and-solve/{game_id}")
-    async def fetch_and_solve_endpoint(game_id: str) -> Any:
+    async def fetch_and_solve_endpoint(game_id: str, force: bool = False) -> Any:
         if game_id not in GAMES:
             return JSONResponse({"ok": False, "error": "Unknown game."}, status_code=404)
-        return await run_in_threadpool(fetcher, game_id)
+        if not force:
+            with cache_lock:
+                existing = ram_cache.get(game_id)
+            if existing and existing.get("source") == "linkedin_live":
+                return {
+                    "ok": True,
+                    "source": "linkedin_live",
+                    "cached": True,
+                    "game": game_id,
+                    "url": GAMES[game_id]["url"],
+                    "puzzle_text": existing.get("inputText", ""),
+                    "result": existing["result"],
+                }
+        outcome = await run_in_threadpool(fetcher, game_id)
+        if outcome.get("ok") and outcome.get("result"):
+            with cache_lock:
+                ram_cache[game_id] = {
+                    "source": outcome.get("source", "linkedin_live"),
+                    "result": outcome["result"],
+                    "inputText": outcome.get("puzzle_text", ""),
+                }
+        return outcome
 
     @fastapi_app.post("/api/ocr/{game_id}")
     async def ocr_endpoint(game_id: str, payload: OcrRequest) -> Any:
@@ -173,6 +226,12 @@ def create_app(
             try:
                 result = await run_in_threadpool(solve_game, game_id, extracted_text)
                 auto_solved = True
+                with cache_lock:
+                    ram_cache[game_id] = {
+                        "source": "screenshot",
+                        "result": result,
+                        "inputText": extracted_text,
+                    }
             except ValueError as exc:
                 solve_error = str(exc)
             return {

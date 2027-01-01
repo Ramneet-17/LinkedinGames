@@ -426,7 +426,10 @@ async function openAndFetch(gameId, { force = false } = {}) {
   setCardStatus(gameId, "", "Fetching from LinkedIn", true);
   showNotice("ok", "Opening anonymous incognito session to read the public puzzle board.");
 
-  const { data } = await apiJson(`/api/fetch-and-solve/${gameId}`, {
+  const endpoint = force
+    ? `/api/fetch-and-solve/${gameId}?force=true`
+    : `/api/fetch-and-solve/${gameId}`;
+  const { data } = await apiJson(endpoint, {
     method: "POST",
     body: JSON.stringify({}),
   });
@@ -1691,13 +1694,48 @@ function closeStage() {
   renderStageTabs();
 }
 
+async function clearServerCache() {
+  await apiJson("/api/cache", { method: "DELETE" });
+  state.solutions = {};
+  state.cardStatus = {};
+  if (state.activeGameId) {
+    closeStage();
+  } else {
+    updateProgress();
+    renderGamesGrid();
+    renderStageTabs();
+  }
+}
+
 async function init() {
   const prefersDark =
     window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
   applyTheme(prefersDark ? "dark" : "light");
 
-  const { data } = await apiJson("/api/games");
-  state.games = data.games || [];
+  const [gamesRes, cacheRes] = await Promise.all([
+    apiJson("/api/games"),
+    apiJson("/api/cache"),
+  ]);
+  state.games = gamesRes.data.games || [];
+  const entries = (cacheRes.data && cacheRes.data.entries) || {};
+  for (const [gid, entry] of Object.entries(entries)) {
+    if (entry && entry.result) {
+      state.solutions[gid] = entry;
+      const srcLabel =
+        entry.source === "linkedin_live"
+          ? "Solved live"
+          : entry.source === "sample"
+          ? "Sample solved"
+          : entry.source === "screenshot"
+          ? "Screenshot solved"
+          : "Solved";
+      state.cardStatus[gid] = {
+        kind: "ok",
+        text: `${srcLabel} in ${entry.result.elapsed_ms} ms (cached)`,
+        loading: false,
+      };
+    }
+  }
   updateProgress();
   renderGamesGrid();
   renderStageTabs();
@@ -1705,6 +1743,7 @@ async function init() {
   document.getElementById("theme-toggle").addEventListener("click", () => {
     applyTheme(state.theme === "dark" ? "light" : "dark");
   });
+  document.getElementById("clear-cache-btn").addEventListener("click", clearServerCache);
   document.getElementById("fetch-all-btn").addEventListener("click", fetchAllSix);
   document.getElementById("welcome-fetch-all").addEventListener("click", fetchAllSix);
   document.getElementById("ws-close-btn").addEventListener("click", closeStage);
@@ -1742,6 +1781,14 @@ async function init() {
 
   document.addEventListener("keydown", (e) => {
     const tag = (e.target && e.target.tagName) || "";
+    // Flush server RAM cache when the user triggers a hard refresh (Cmd/Ctrl+Shift+R or Ctrl+F5).
+    const isHardReload =
+      ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === "r") ||
+      (e.ctrlKey && e.key === "F5");
+    if (isHardReload && navigator.sendBeacon) {
+      navigator.sendBeacon("/api/cache/clear");
+      return;
+    }
     if (e.key === "Escape" && state.activeGameId) {
       closeStage();
     } else if (tag !== "TEXTAREA" && tag !== "INPUT" && state.activeGameId) {

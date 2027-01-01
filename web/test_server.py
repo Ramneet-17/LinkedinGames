@@ -42,11 +42,14 @@ class TestWebServer(unittest.TestCase):
         res = self.client.get("/api/health")
         self.assertEqual(res.status_code, 200)
         self.assertIn("no-store", res.headers.get("cache-control", ""))
-        self.assertEqual(res.json(), {"ok": True, "storage": "none", "games": 6})
+        self.assertEqual(res.json()["ok"], True)
+        self.assertEqual(res.json()["storage"], "ram_only")
+        self.assertEqual(res.json()["games"], 6)
 
         docs = self.client.get("/openapi.json")
         self.assertEqual(docs.status_code, 200)
         self.assertIn("/api/solve/{game_id}", docs.json()["paths"])
+        self.assertIn("/api/cache", docs.json()["paths"])
 
     def test_games_list_and_no_store_headers(self):
         res = self.client.get("/api/games")
@@ -54,9 +57,55 @@ class TestWebServer(unittest.TestCase):
         self.assertIn("no-store", res.headers.get("cache-control", ""))
         data = res.json()
         self.assertTrue(data["ok"])
-        self.assertEqual(data["storage"], "none")
+        self.assertEqual(data["storage"], "ram_only")
         ids = [g["id"] for g in data["games"]]
         self.assertEqual(ids, ["queens", "zip", "mini-sudoku", "patches", "wend", "sumbreak"])
+
+    def test_server_ram_cache_lifecycle_and_force_refetch(self):
+        calls = {"count": 0}
+
+        def counting_fetcher(game_id: str):
+            calls["count"] += 1
+            return {
+                "ok": True,
+                "source": "linkedin_live",
+                "game": game_id,
+                "url": server.GAMES[game_id]["url"],
+                "puzzle_text": "AA\nBB",
+                "result": {"game": game_id, "verified": True, "elapsed_ms": calls["count"]},
+            }
+
+        c = TestClient(server.create_app(fetcher=counting_fetcher))
+        self.assertEqual(c.get("/api/cache").json()["entries"], {})
+
+        # First fetch invokes fetcher and stores in RAM
+        r1 = c.post("/api/fetch-and-solve/queens", json={})
+        self.assertTrue(r1.json()["ok"])
+        self.assertEqual(calls["count"], 1)
+        self.assertIn("queens", c.get("/api/cache").json()["entries"])
+
+        # Second fetch without force reuses RAM cache
+        r2 = c.post("/api/fetch-and-solve/queens", json={})
+        self.assertTrue(r2.json().get("cached"))
+        self.assertEqual(calls["count"], 1)
+
+        # Force refetch bypasses cache and updates RAM
+        r3 = c.post("/api/fetch-and-solve/queens?force=true", json={})
+        self.assertTrue(r3.json()["ok"])
+        self.assertEqual(calls["count"], 2)
+        self.assertEqual(c.get("/api/cache").json()["entries"]["queens"]["result"]["elapsed_ms"], 2)
+
+        # Clear endpoints flush RAM completely
+        clr = c.delete("/api/cache")
+        self.assertEqual(clr.status_code, 200)
+        self.assertEqual(clr.json()["cleared"], 1)
+        self.assertEqual(c.get("/api/cache").json()["entries"], {})
+
+        # Also support POST /api/cache/clear (for sendBeacon on hard refresh)
+        c.post("/api/fetch-and-solve/queens", json={})
+        self.assertEqual(calls["count"], 3)
+        self.assertEqual(c.post("/api/cache/clear").json()["cleared"], 1)
+        self.assertEqual(c.get("/api/cache").json()["entries"], {})
 
     def test_static_assets_served_no_store(self):
         for route in ("/", "/styles.css", "/app.js"):
