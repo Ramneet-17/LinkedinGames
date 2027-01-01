@@ -12,9 +12,19 @@ function profileHtml(pages: boolean): Plugin {
       order: "pre",
       handler(html) {
         if (pages) {
+          const siteIcons = [
+            '<link rel="icon" href="https://ramneet-17.github.io/LinkedinGames/favicon.ico" sizes="any">',
+            '<link rel="icon" type="image/png" sizes="48x48" href="https://ramneet-17.github.io/LinkedinGames/favicon-48x48.png">',
+            '<link rel="icon" type="image/png" sizes="192x192" href="https://ramneet-17.github.io/LinkedinGames/favicon-192x192.png">',
+            '<link rel="apple-touch-icon" sizes="180x180" href="https://ramneet-17.github.io/LinkedinGames/apple-touch-icon.png">',
+          ].join("\n  ");
           html = html
             .replace(/<!-- local -->[\s\S]*?<!-- \/local -->/g, "")
-            .replace("./src/profiles/local/main.ts", "./src/profiles/static/main.ts");
+            .replace("./src/profiles/local/main.ts", "./src/profiles/static/main.ts")
+            .replace(
+              '<link rel="icon" type="image/svg+xml" href="./favicon.svg">',
+              `<link rel="icon" type="image/svg+xml" href="./favicon.svg">\n  ${siteIcons}`,
+            );
           if (!html.includes("./src/profiles/static/main.ts") ||
               /<(textarea|input|form)\b|<!-- local -->|\/docs|profiles\/local\//i.test(html)) {
             throw new Error("Unexpected local controls or entry in Pages template");
