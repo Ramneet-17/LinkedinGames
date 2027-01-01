@@ -36,22 +36,13 @@ All **7 playable games** fetch **live today's boards** inside a throwaway incogn
 - **Queens, Zip, Mini Sudoku, and Tango** load LinkedIn's public `/games/view/<game>/desktop/?skipStartScreen=true` pages and parse the DOM with Python's `html.parser`.
 - **Patches, Wend, and Sumbreak** open LinkedIn's public `/games/<game>/` start screen, wait for guest initialization, click the public **Start game** link in the same incognito tab, and read the rendered `GamePlayGuestDesktopPage` DOM / SVG tiles over local CDP WebSocket.
 
-**Local Screenshot OCR**, **Paste Board**, and **Solve Sample** remain available inside the workspace too.
-
-## Local Screenshot OCR (Zero Storage)
-
-`POST /api/ocr/<game>` uses macOS's built-in **Vision framework** (`web/ocr_vision.swift` via `/usr/bin/swift`) to read numbers, operators (`+2`, `x2`, `-1`), and letters **100% locally** with no cloud calls and no third-party packages. Uploaded image bytes are processed in a throwaway temporary directory and deleted immediately after OCR finishes.
-
-- Works best with a tightly cropped screenshot of the puzzle grid.
-- For **Patches**, numeric clues default to shape `A` (any) when icons aren't text — update any `S` (square), `W` (wide), or `T` (tall) clues if needed and click **Solve in Memory**.
-- For **Wend**, replace empty `.` tiles with `#` for dark blocked cells and verify the `lengths:` line before solving.
+**Paste Board** and **Solve Sample** remain available inside the workspace too.
 
 ## Directory Layout
 
 - `web/server.py` — FastAPI app entrypoint, middleware, and HTTP routes.
 - `web/solver_bridge.py` — loads all 7 standalone solver modules in memory and builds step-by-step logical flows for **Queens**, **Mini Sudoku**, and **Tango**.
 - `web/fetchers.py` — incognito Chrome DOM & CDP live fetchers and board parsers.
-- `web/ocr.py` & `web/ocr_vision.swift` — local macOS Vision OCR + Pillow preprocessing.
 - `web/fixtures/` & `web/test_dom_contracts.py` — DOM/SDUI contract fixtures and tests for all 7 playable games.
 - `web/static/` — `index.html`, `styles.css`, `app.js`, `shared.js` (shared icons & `createStepController`), and `renderers/*.js`.
 

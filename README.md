@@ -8,9 +8,9 @@
 
 Standalone Python 3 algorithmic solvers and a web dashboard for [LinkedIn daily games](https://www.linkedin.com/games).
 
-Every solver runs independently with its own `verify_solution()` check, unit tests, and CLI. The web app runs both **statically on GitHub Pages** (browsing daily snapshots committed by GitHub Actions) and **locally with FastAPI** (on-demand incognito live fetches, RAM-only cache, and macOS Vision OCR).
+Every solver runs independently with its own `verify_solution()` check, unit tests, and CLI. The web app runs both **statically on GitHub Pages** (browsing daily snapshots committed by GitHub Actions) and **locally with FastAPI** (on-demand incognito live fetches, manual input, and RAM-only cache).
 
-> **Disclaimer:** Unofficial personal project, not affiliated with or endorsed by LinkedIn. Public game pages are fetched anonymously without credentials or anti-bot bypasses; if LinkedIn changes its DOM or challenges a request, paste the board or drop a screenshot instead.
+> **Disclaimer:** Unofficial personal project, not affiliated with or endorsed by LinkedIn. Public game pages are fetched anonymously without credentials or anti-bot bypasses; if LinkedIn changes its DOM or challenges a request, paste the board instead.
 
 ---
 
@@ -35,7 +35,6 @@ Every solver runs independently with its own `verify_solution()` check, unit tes
 - **Privacy & zero disk storage:** No database, no SQLite, no saved puzzle files, no cookies, no `localStorage`, no `sessionStorage`, and no `IndexedDB` (enforced by automated tests). Every HTTP response sets `Cache-Control: no-store`.
 - **RAM-only session cache:** Solved puzzles live strictly in server process memory (live byte size shown in the header). Normal page refreshes keep them; **Clear cache**, hard refresh (`⌘⇧R` / `Ctrl+Shift+R`), or restarting the server flushes them completely.
 - **Incognito live fetch:** Classic views (**Queens**, **Zip**, **Mini Sudoku**, **Tango**) load via headless incognito Chrome with a throwaway `--user-data-dir`; newer SDUI views (**Patches**, **Wend**, **Sumbreak**) read the rendered guest board via local CDP.
-- **Local screenshot OCR (macOS):** Upload, drag-and-drop, or paste a cropped board screenshot to run Apple's built-in Vision framework locally via `web/ocr_vision.swift` (no cloud calls, temp files deleted immediately).
 - **Verified answers:** Every solve independently verifies constraints and checks uniqueness where applicable.
 - **Modular, zero-build frontend:** Vanilla ES modules (`web/static/shared.js` + `web/static/renderers/*.js`) with full-width desktop layout, crisp dark/light contrast, keyboard navigation (`[`, `]`, `Esc`, `←`, `→`, `Space`), and one-click answer copy.
 
@@ -58,8 +57,6 @@ LinkedinGames/
 │   ├── fetchers.py            # Incognito Chrome DOM/CDP fetchers & parsers
 │   ├── build_snapshot.py      # Builds compact minified daily JSON + index.json
 │   ├── prune_history.py       # Prunes snapshots older than N days (default: 365)
-│   ├── ocr.py                 # Local Vision OCR + Pillow preprocessing
-│   ├── ocr_vision.swift       # Native macOS Vision helper
 │   ├── fixtures/              # LinkedIn DOM/SDUI contract fixtures (7 games)
 │   ├── test_dom_contracts.py  # Selector & payload contract tests
 │   ├── test_server.py         # FastAPI TestClient, snapshot & privacy tests
@@ -84,7 +81,6 @@ LinkedinGames/
 
 - **Python 3.9+** (tested on Python 3.9.6)
 - **Google Chrome** *(optional, required for incognito live fetching from LinkedIn)*
-- **macOS + Swift toolchain** *(optional, required only for local screenshot OCR)*
 
 ---
 
@@ -121,7 +117,6 @@ Custom host/port:
 | `GET` | `/api/sample/{game_id}` | Return a game's built-in sample puzzle text |
 | `POST` | `/api/solve/{game_id}` | Solve pasted input or `{ "sample": true }` |
 | `POST` | `/api/fetch-and-solve/{game_id}` | Fetch live incognito board and solve (`?force=true` bypasses cache) |
-| `POST` | `/api/ocr/{game_id}` | Run local Vision OCR on a base64 image and auto-solve if valid |
 
 ---
 
@@ -142,7 +137,7 @@ Two GitHub Actions keep the live site ([ramneet-17.github.io/LinkedinGames](http
 1. **Daily fetch & publish (`.github/workflows/daily-pages.yml`, `01:15 UTC` daily):** Checks out `main` (code) and the dedicated orphan **`snapshots`** branch (data), installs `wamerican` if needed for Wend, runs `web/build_snapshot.py` in headless incognito Chrome, writes minified `history/YYYY-MM-DD.json` (~27 KB raw / ~3.9 KB gzipped per day), refreshes `index.json`, pushes **only to `snapshots`**, and deploys `web/static/` + staged snapshot data to **GitHub Pages**.
 2. **Retention cleanup (`.github/workflows/prune-history.yml`, `02:30 UTC` daily):** Runs `web/prune_history.py --days 365` on `snapshots`, deletes any snapshot older than 1 year (365 days), refreshes `index.json`, and redeploys Pages when anything is removed.
 
-When opened without the FastAPI backend (such as on GitHub Pages), `web/static/app.js` automatically switches to **Static Snapshot mode**, rendering all solved boards and step-by-step logical flows with a themed **calendar date picker** (`web/static/calendar.js`) while hiding server-only controls (`Clear cache`, `Re-fetch`, `Input & OCR`).
+When opened without the FastAPI backend (such as on GitHub Pages), `web/static/app.js` automatically switches to **Static Snapshot mode**, rendering all solved boards and step-by-step logical flows with a themed **calendar date picker** (`web/static/calendar.js`) while hiding server-only controls (`Clear cache`, `Re-fetch`, `Input`).
 
 ### Branch Protection
 - `main` is protected by a **PR-only Repository Ruleset** (no direct pushes, 1 approving review required, no force-push, no deletion; only repository admin can bypass PR review).

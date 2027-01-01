@@ -100,7 +100,7 @@ function setInspectorOpen(open) {
     body.classList.add("inspector-collapsed");
     aside.classList.add("hidden");
     btn.setAttribute("aria-expanded", "false");
-    btn.textContent = "Input & OCR";
+    btn.textContent = "Input";
   }
 }
 
@@ -351,7 +351,6 @@ function setBadges({ source, verified, unique } = {}) {
     const labelMap = {
       sample: "Sample",
       custom: "Custom input",
-      screenshot: "Screenshot OCR",
       linkedin_live: "Live fetch",
     };
     srcEl.textContent = labelMap[source] || source;
@@ -477,7 +476,7 @@ function openStage(gameId, { focusInput = false, showCached = true } = {}) {
       } else {
         showNotice(null, "");
         document.getElementById("solution-visual").innerHTML =
-          '<p class="empty-state">Choose Fetch live, try a sample board, or open Input & OCR to view a solution.</p>';
+          '<p class="empty-state">Choose Fetch live, try a sample board, or open Input to view a solution.</p>';
       }
     }
   }
@@ -532,7 +531,7 @@ async function openAndFetch(gameId, { force = false } = {}) {
   }
 
   const msg = data.message || "Could not read a puzzle board from LinkedIn.";
-  setCardStatus(gameId, "warn", "Needs screenshot or paste");
+  setCardStatus(gameId, "warn", "Paste a board");
   showNotice("warn", msg);
   setBadges({});
   setInspectorOpen(true);
@@ -584,63 +583,6 @@ async function solveCurrentInput() {
   }
 }
 
-function readFileAsDataUrl(file) {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result || ""));
-    reader.onerror = () => reject(new Error("Could not read image file."));
-    reader.readAsDataURL(file);
-  });
-}
-
-async function handleScreenshotFile(file) {
-  const gameId = state.activeGameId;
-  if (!gameId || !file) return;
-  if (!file.type || !file.type.startsWith("image/")) {
-    showNotice("error", "Choose a PNG, JPG, or WEBP screenshot.");
-    return;
-  }
-
-  const dropzone = document.getElementById("shot-dropzone");
-  dropzone.classList.add("busy");
-  showNotice("ok", "Reading screenshot locally with macOS Vision OCR.");
-  try {
-    const dataUrl = await readFileAsDataUrl(file);
-    const { status, data } = await apiJson(`/api/ocr/${gameId}`, {
-      method: "POST",
-      body: JSON.stringify({ image: dataUrl }),
-    });
-    if (status >= 400 || !data.ok) {
-      showNotice("error", data.error || "Could not read text from that screenshot.");
-      return;
-    }
-    document.getElementById("ws-input").value = data.extracted_text || "";
-    if (data.auto_solved && data.result) {
-      state.solutions[gameId] = {
-        source: "screenshot",
-        result: data.result,
-        inputText: data.extracted_text || "",
-      };
-      if (typeof data.cache_bytes === "number") updateRamUsage(data.cache_bytes);
-      setCardStatus(gameId, "ok", `Screenshot solved in ${data.result.elapsed_ms} ms`);
-      showNotice("ok", data.hint || "Screenshot read and solved in memory.");
-      renderSolution("screenshot", data.result);
-    } else {
-      const detail = data.solve_error ? ` (${data.solve_error})` : "";
-      showNotice(
-        "warn",
-        `${data.hint || "Check the extracted grid, then click Solve input."}${detail}`
-      );
-      setCardStatus(gameId, "", "Review extracted text");
-      setInspectorOpen(true);
-    }
-  } catch (err) {
-    showNotice("error", err.message || "Could not process screenshot.");
-  } finally {
-    dropzone.classList.remove("busy");
-  }
-}
-
 async function fetchAllLive() {
   const btn = document.getElementById("fetch-all-btn");
   btn.disabled = true;
@@ -676,7 +618,7 @@ async function fetchAllLive() {
             renderSolution(source, data.result);
           }
         } else {
-          setCardStatus(g.id, "warn", "Needs screenshot or paste");
+          setCardStatus(g.id, "warn", "Paste a board");
         }
       })
     );
@@ -799,8 +741,6 @@ function hydrateEntries(entries, { cachedSuffix = " (cached)" } = {}) {
           ? "Solved live"
           : entry.source === "sample"
           ? "Sample solved"
-          : entry.source === "screenshot"
-          ? "Screenshot solved"
           : "Solved";
       state.cardStatus[gid] = {
         kind: "ok",
@@ -924,48 +864,6 @@ async function init() {
     } else if (tag !== "TEXTAREA" && tag !== "INPUT" && state.activeGameId) {
       if (e.key === "[") stepStageGame(-1);
       else if (e.key === "]") stepStageGame(1);
-    }
-  });
-
-  const dropzone = document.getElementById("shot-dropzone");
-  const fileInput = document.getElementById("shot-file-input");
-  dropzone.addEventListener("click", () => fileInput.click());
-  dropzone.addEventListener("keydown", (e) => {
-    if (e.key === "Enter" || e.key === " ") {
-      e.preventDefault();
-      fileInput.click();
-    }
-  });
-  fileInput.addEventListener("change", () => {
-    if (fileInput.files && fileInput.files[0]) {
-      handleScreenshotFile(fileInput.files[0]);
-      fileInput.value = "";
-    }
-  });
-  ["dragenter", "dragover"].forEach((evt) => {
-    dropzone.addEventListener(evt, (e) => {
-      e.preventDefault();
-      dropzone.classList.add("dragover");
-    });
-  });
-  ["dragleave", "drop"].forEach((evt) => {
-    dropzone.addEventListener(evt, (e) => {
-      e.preventDefault();
-      dropzone.classList.remove("dragover");
-    });
-  });
-  dropzone.addEventListener("drop", (e) => {
-    const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
-    if (file) handleScreenshotFile(file);
-  });
-  document.addEventListener("paste", (e) => {
-    if (!state.activeGameId || !e.clipboardData) return;
-    const items = Array.from(e.clipboardData.items || []);
-    const imgItem = items.find((item) => item.type && item.type.startsWith("image/"));
-    if (imgItem) {
-      e.preventDefault();
-      const file = imgItem.getAsFile();
-      if (file) handleScreenshotFile(file);
     }
   });
 }

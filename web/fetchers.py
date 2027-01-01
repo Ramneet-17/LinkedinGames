@@ -841,7 +841,7 @@ def fetch_linkedin_puzzle(
                 "status": "requires_browser",
                 "game": game_id,
                 "url": info["url"],
-                "message": f"{exc} Use Screenshot OCR or Paste Board instead.",
+                "message": f"{exc} Use Paste Board instead.",
             }
         except (subprocess.TimeoutExpired, OSError, RuntimeError, EOFError) as exc:
             return {
@@ -851,7 +851,7 @@ def fetch_linkedin_puzzle(
                 "url": info["url"],
                 "message": (
                     f"Could not load {info['name']} in incognito Chrome ({exc}). "
-                    "Try again or use Screenshot OCR / Sample."
+                    "Try again or use a sample board."
                 ),
             }
         except ValueError as exc:
@@ -860,7 +860,7 @@ def fetch_linkedin_puzzle(
                 "status": "requires_browser",
                 "game": game_id,
                 "url": info["url"],
-                "message": f"{exc} Try again or use Screenshot OCR / Sample.",
+                "message": f"{exc} Try again or use a sample board.",
             }
 
         try:
