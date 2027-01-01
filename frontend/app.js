@@ -8,10 +8,14 @@ import {
   MOON_SVG,
   SUN_SVG,
   accentFor,
+  requiredAt,
+  byId,
+  requireElement,
   el,
 } from "./shared.js";
 import { RENDERERS } from "./renderers/index.js";
 
+/** @type {import("./src/types/app").AppState} */
 const state = {
   games: [],
   activeGameId: null,
@@ -40,6 +44,7 @@ function clearBoardKeyHandler() {
   }
 }
 
+/** @returns {import("./src/types/ui").RendererContext} */
 function createRendererContext() {
   return {
     isInspectorOpen: () => state.inspectorOpen,
@@ -57,17 +62,19 @@ function createRendererContext() {
   };
 }
 
+/** @param {import("./src/types/app").AppState["theme"]} theme */
 function applyTheme(theme) {
   state.theme = theme;
   if (theme === "dark") {
     document.documentElement.setAttribute("data-theme", "dark");
-    document.getElementById("theme-icon").innerHTML = SUN_SVG;
+    byId("theme-icon").innerHTML = SUN_SVG;
   } else {
     document.documentElement.removeAttribute("data-theme");
-    document.getElementById("theme-icon").innerHTML = MOON_SVG;
+    byId("theme-icon").innerHTML = MOON_SVG;
   }
 }
 
+/** @param {import("./src/types/games").PlayableGame} gameId */
 function getGame(gameId) {
   return state.games.find((g) => g.id === gameId);
 }
@@ -80,15 +87,14 @@ function updateProgress() {
   const playable = playableGames();
   const total = playable.length || 7;
   const solvedCount = playable.filter((g) => Boolean(state.solutions[g.id])).length;
-  document.getElementById("progress-label").textContent = `${solvedCount} of ${total} solved`;
-  document.getElementById("progress-fill").style.width = `${Math.round(
+  byId("progress-label").textContent = `${solvedCount} of ${total} solved`;
+  byId("progress-fill").style.width = `${Math.round(
     (solvedCount / total) * 100
   )}%`;
 }
 
 function renderStageTabs() {
-  const tabs = document.getElementById("stage-tabs");
-  if (!tabs) return;
+  const tabs = byId("stage-tabs");
   tabs.innerHTML = "";
   for (const game of playableGames()) {
     const active = state.activeGameId === game.id;
@@ -113,7 +119,7 @@ function renderStageTabs() {
 }
 
 function renderGamesGrid() {
-  const grid = document.getElementById("games-grid");
+  const grid = byId("games-grid");
   grid.innerHTML = "";
   for (const game of state.games) {
     const accent = accentFor(game.id);
@@ -211,8 +217,12 @@ function renderGamesGrid() {
   }
 }
 
+/**
+ * @param {"warn"|"ok"|"error"|null} kind
+ * @param {string} message
+ */
 function showNotice(kind, message) {
-  const node = document.getElementById("ws-notice");
+  const node = byId("ws-notice");
   if (!message) {
     node.className = "notice hidden";
     node.textContent = "";
@@ -222,10 +232,11 @@ function showNotice(kind, message) {
   node.textContent = message;
 }
 
+/** @param {{source?:import("./src/types/app").Solution["source"],verified?:boolean,unique?:boolean|null}} [badges] */
 function setBadges({ source, verified, unique } = {}) {
-  const srcEl = document.getElementById("ws-source-badge");
-  const verEl = document.getElementById("ws-verified-badge");
-  const uniqEl = document.getElementById("ws-unique-badge");
+  const srcEl = byId("ws-source-badge");
+  const verEl = byId("ws-verified-badge");
+  const uniqEl = byId("ws-unique-badge");
 
   if (source) {
     const labelMap = {
@@ -260,6 +271,7 @@ function setBadges({ source, verified, unique } = {}) {
   }
 }
 
+/** @param {import("./src/types/games").PuzzleResult} result */
 function formatAnswerForCopy(result) {
   if (!result) return "";
   if (result.game === "queens") {
@@ -289,13 +301,11 @@ function formatAnswerForCopy(result) {
   }
   if (result.game === "sumbreak") {
     return result.steps
-      .filter((s) => s.move)
-      .map(
-        (s) =>
-          `${s.step}. ${s.move.src_label} (${s.move.from[0] + 1},${s.move.from[1] + 1}) -> ${
-            s.move.tgt_label
-          } (${s.move.to[0] + 1},${s.move.to[1] + 1}) = ${s.move.result}`
-      )
+      .flatMap(({ step, move }) => {
+        if (!move) return [];
+        const { from, to, src_label, tgt_label, result } = move;
+        return [`${step}. ${src_label} (${from[0] + 1},${from[1] + 1}) -> ${tgt_label} (${to[0] + 1},${to[1] + 1}) = ${result}`];
+      })
       .join("\n");
   }
   if (result.game === "tango") {
@@ -303,53 +313,66 @@ function formatAnswerForCopy(result) {
       .map((row) => row.map((ch) => (ch === "S" ? "☀" : "☾")).join(" "))
       .join("\n");
   }
-  return result.summary || "";
+  return "";
 }
 
+/**
+ * @param {import("./src/types/app").Solution["source"]} source
+ * @param {import("./src/types/games").PuzzleResult} result
+ */
 function renderSolution(source, result) {
   stopStepTimer();
   clearBoardKeyHandler();
-  document.getElementById("ws-summary").textContent = result.summary || "";
+  byId("ws-summary").textContent = result.summary || "";
   const timing = document.getElementById("ws-timing");
   if (timing) timing.textContent = `${result.elapsed_ms} ms`;
-  document.getElementById("ws-copy-btn").classList.remove("hidden");
+  byId("ws-copy-btn").classList.remove("hidden");
   setBadges({ source, verified: result.verified, unique: result.unique });
 
-  const container = document.getElementById("solution-visual");
+  const container = byId("solution-visual");
   container.innerHTML = "";
-  const renderer = RENDERERS[result.game];
-  if (renderer) renderer(container, result, createRendererContext());
+  const ctx = createRendererContext();
+  switch (result.game) {
+    case "queens": return RENDERERS.queens(container, result, ctx);
+    case "zip": return RENDERERS.zip(container, result, ctx);
+    case "mini-sudoku": return RENDERERS["mini-sudoku"](container, result, ctx);
+    case "patches": return RENDERERS.patches(container, result);
+    case "wend": return RENDERERS.wend(container, result);
+    case "sumbreak": return RENDERERS.sumbreak(container, result, ctx);
+    case "tango": return RENDERERS.tango(container, result, ctx);
+  }
 }
 
+/** @param {import("./src/types/games").PlayableGame} gameId */
 function openStage(gameId, { focusInput = false, showCached = true } = {}) {
   stopStepTimer();
   clearBoardKeyHandler();
   const game = getGame(gameId);
-  if (!game) return;
+  if (!game || game.coming_soon) return;
   const changed = state.activeGameId !== gameId;
   state.activeGameId = gameId;
 
-  document.getElementById("stage-welcome").classList.add("hidden");
-  document.getElementById("stage-content").classList.remove("hidden");
-  document.getElementById("stage-dot").style.background = accentFor(gameId);
-  document.getElementById("ws-title").textContent = game.name;
-  document.getElementById("ws-linkedin-link").href = game.url;
+  byId("stage-welcome").classList.add("hidden");
+  byId("stage-content").classList.remove("hidden");
+  byId("stage-dot").style.background = accentFor(gameId);
+  byId("ws-title").textContent = game.name;
+  requireElement("#ws-linkedin-link", HTMLAnchorElement).href = game.url;
 
   const cached = state.solutions[gameId];
-  profile.prepareBoard?.(game, showCached && cached, focusInput);
+  profile.prepareBoard?.(game, showCached ? cached : undefined, focusInput);
   if (showCached && cached) {
     showNotice(null, "");
     renderSolution(cached.source, cached.result);
   } else {
-    document.getElementById("ws-copy-btn").classList.add("hidden");
+    byId("ws-copy-btn").classList.add("hidden");
     if (changed || !cached) {
-      document.getElementById("ws-summary").textContent = "";
+      byId("ws-summary").textContent = "";
       const timing = document.getElementById("ws-timing");
       if (timing) timing.textContent = "";
       setBadges({});
       const error = state.snapshotErrors[gameId];
       showNotice(error ? "warn" : null, error?.message || "");
-      document.getElementById("solution-visual").replaceChildren(
+      byId("solution-visual").replaceChildren(
         el("p", { className: "empty-state", text: profile.emptyText })
       );
     }
@@ -358,31 +381,34 @@ function openStage(gameId, { focusInput = false, showCached = true } = {}) {
   renderGamesGrid();
   renderStageTabs();
   if (window.innerWidth <= 960) {
-    document.getElementById("stage").scrollIntoView({ behavior: "smooth", block: "nearest" });
+    byId("stage").scrollIntoView({ behavior: "smooth", block: "nearest" });
   }
 }
 
+/** @param {number} delta */
 function stepStageGame(delta) {
   const list = playableGames();
   if (!list.length) return;
   const idx = list.findIndex((g) => g.id === state.activeGameId);
   const nextIdx = idx === -1 ? 0 : (idx + delta + list.length) % list.length;
-  openStage(list[nextIdx].id, { showCached: true });
+  openStage(requiredAt(list, nextIdx).id, { showCached: true });
 }
 
 function closeStage() {
   stopStepTimer();
   clearBoardKeyHandler();
   state.activeGameId = null;
-  document.getElementById("stage-content").classList.add("hidden");
-  document.getElementById("stage-welcome").classList.remove("hidden");
+  byId("stage-content").classList.add("hidden");
+  byId("stage-welcome").classList.remove("hidden");
   renderGamesGrid();
   renderStageTabs();
 }
 
+/** @param {import("./src/types/api").CacheResponse["entries"]} entries */
 function hydrateEntries(entries, { cachedSuffix = " (cached)" } = {}) {
-  for (const [gid, entry] of Object.entries(entries || {})) {
-    if (entry && entry.result) {
+  for (const { id: gid } of playableGames()) {
+    const entry = entries[gid];
+    if (entry?.result.game === gid) {
       state.solutions[gid] = entry;
       const srcLabel =
         entry.source === "linkedin_live"
@@ -399,8 +425,10 @@ function hydrateEntries(entries, { cachedSuffix = " (cached)" } = {}) {
   }
 }
 
+/** @type {import("./src/types/app").Profile} */
 let profile;
 
+/** @param {import("./src/types/app").Profile} selectedProfile */
 async function init(selectedProfile) {
   profile = selectedProfile;
   const prefersDark =
@@ -411,24 +439,24 @@ async function init(selectedProfile) {
     await profile.load();
   } catch (error) {
     console.error(error);
-    document.querySelector("#stage-welcome p").textContent = profile.errorText;
+    requireElement("#stage-welcome p", HTMLElement).textContent = profile.errorText;
   }
 
   updateProgress();
   renderGamesGrid();
   renderStageTabs();
 
-  document.getElementById("theme-toggle").addEventListener("click", () => {
+  byId("theme-toggle").addEventListener("click", () => {
     applyTheme(state.theme === "dark" ? "light" : "dark");
   });
-  document.getElementById("ws-close-btn").addEventListener("click", closeStage);
-  document.getElementById("stage-prev-btn").addEventListener("click", () => stepStageGame(-1));
-  document.getElementById("stage-next-btn").addEventListener("click", () => stepStageGame(1));
-  document.getElementById("ws-copy-btn").addEventListener("click", async () => {
+  byId("ws-close-btn").addEventListener("click", closeStage);
+  byId("stage-prev-btn").addEventListener("click", () => stepStageGame(-1));
+  byId("stage-next-btn").addEventListener("click", () => stepStageGame(1));
+  byId("ws-copy-btn").addEventListener("click", async () => {
     const cached = state.activeGameId && state.solutions[state.activeGameId];
     if (!cached) return;
     const text = formatAnswerForCopy(cached.result);
-    const btn = document.getElementById("ws-copy-btn");
+    const btn = byId("ws-copy-btn");
     try {
       await navigator.clipboard.writeText(text);
       btn.textContent = "Copied!";
@@ -441,7 +469,7 @@ async function init(selectedProfile) {
   });
 
   document.addEventListener("keydown", (e) => {
-    const tag = (e.target && e.target.tagName) || "";
+    const tag = e.target instanceof Element ? e.target.tagName : "";
     if (e.key === "Escape" && state.activeGameId) {
       closeStage();
     } else if (tag !== "TEXTAREA" && tag !== "INPUT" && state.activeGameId) {
