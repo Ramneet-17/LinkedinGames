@@ -1,5 +1,5 @@
 // @ts-check
-import { requiredAt, PATCH_SHAPE_SVGS, REGION_VARS, el } from "../shared.js";
+import { requiredAt, PATCH_SHAPE_SVGS, REGION_VARS, el } from "../src/shared";
 
 const SHAPE_LABELS = { square: "Square", wide: "Wide", tall: "Tall", any: "Any" };
 

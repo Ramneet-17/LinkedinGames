@@ -1,10 +1,12 @@
-// @ts-check
+import type { GameInfo } from "./types/api";
+import type { ElementAttributes, StepOptions } from "./types/ui";
+
+type GameId = GameInfo["id"];
+
 /* Shared UI primitives, SVG icons, and step-player controller for Puzzle Desk.
  * Zero persistence: NO localStorage, NO sessionStorage, NO cookies, NO IndexedDB.
  */
 
-/** @typedef {import("./src/types/api").GameInfo["id"]} GameId */
-/** @satisfies {Record<GameId, string>} */
 export const GAME_ACCENTS = {
   queens: "#6d4aff",
   zip: "#0066ff",
@@ -15,13 +17,12 @@ export const GAME_ACCENTS = {
   tango: "#e07a16",
   pinpoint: "#4f46e5",
   crossclimb: "#0f766e",
-};
+} satisfies Record<GameId, string>;
 
 export const REGION_VARS = Array.from({ length: 12 }, (_, i) => `var(--reg-${i})`);
 
 export const WEND_PATH_VARS = Array.from({ length: 7 }, (_, i) => `var(--wend-p${i})`);
 
-/** @satisfies {Record<GameId, string>} */
 export const GAME_ICONS = {
   queens: `<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M3 18h18v2H3v-2zm0-3L5 6l4.5 4L12 4l2.5 6L19 6l2 9H3z"/></svg>`,
   zip: `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="2"/><path d="M8 6h6a2 2 0 0 1 2 2v4a2 2 0 0 0 2 2"/><circle cx="18" cy="18" r="2"/><path d="M6 8v8a2 2 0 0 0 2 2h8"/></svg>`,
@@ -32,7 +33,7 @@ export const GAME_ICONS = {
   tango: `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="3.2" fill="currentColor"/><path d="M19 14.5A4.2 4.2 0 1 1 13.8 9.8a3.2 3.2 0 0 0 5.2 4.7z" fill="currentColor"/></svg>`,
   pinpoint: `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="0.8" fill="currentColor"/></svg>`,
   crossclimb: `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M6 5h12M6 10h12M6 15h12M6 20h12"/><path d="M8 5v15M16 5v15" opacity="0.55"/></svg>`,
-};
+} satisfies Record<GameId, string>;
 
 export const TANGO_SUN_SVG = `<svg class="tango-icon tango-sun" viewBox="0 0 24 24" fill="currentColor" aria-label="Sun"><circle cx="12" cy="12" r="5.2"/><g stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 2.2v2.4M12 19.4v2.4M2.2 12h2.4M19.4 12h2.4M5.1 5.1l1.7 1.7M17.2 17.2l1.7 1.7M18.9 5.1l-1.7 1.7M6.8 17.2l-1.7 1.7"/></g></svg>`;
 export const TANGO_MOON_SVG = `<svg class="tango-icon tango-moon" viewBox="0 0 24 24" fill="currentColor" aria-label="Moon"><path d="M20.2 14.7A8.4 8.4 0 0 1 9.3 3.8a8.5 8.5 0 1 0 10.9 10.9z"/></svg>`;
@@ -51,48 +52,32 @@ export const MOON_SVG = `<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/
 
 /**
  * Read a required entry without treating a nullable tile as a missing one.
- * @template T
- * @param {readonly T[]} items
- * @param {number} index
- * @returns {T}
  */
-export function requiredAt(items, index) {
+export function requiredAt<T>(items: readonly T[], index: number): T {
   const item = items[index];
   if (item === undefined) throw new RangeError(`Missing entry at index ${index}`);
   return item;
 }
 
-/**
- * @template T
- * @param {T[][]} grid
- * @param {number} row
- * @param {number} col
- * @returns {T}
- */
-export function cellAt(grid, row, col) {
+export function cellAt<T>(grid: T[][], row: number, col: number): T {
   return requiredAt(requiredAt(grid, row), col);
 }
 
-/** @param {GameId} gameId */
-export function accentFor(gameId) {
+export function accentFor(gameId: GameId) {
   return GAME_ACCENTS[gameId] || "#0a66c2";
 }
 
-/**
- * @template {keyof HTMLElementTagNameMap} Tag
- * @param {Tag} tag
- * @param {import("./src/types/ui").ElementAttributes} [attrs]
- * @param {(Node | null | undefined)[]} [children]
- * @returns {HTMLElementTagNameMap[Tag]}
- */
-export function el(tag, attrs = {}, children = []) {
+export function el<Tag extends keyof HTMLElementTagNameMap>(
+  tag: Tag,
+  attrs: ElementAttributes = {},
+  children: (Node | null | undefined)[] = [],
+): HTMLElementTagNameMap[Tag] {
   const node = document.createElement(tag);
   const { className, text, html, onClick, onKeydown, onMouseenter, onMouseleave, ...rest } = attrs;
   if (className !== undefined) node.className = className;
   if (text !== undefined) node.textContent = text;
   if (html !== undefined) node.innerHTML = html;
-  /** @type {HTMLElement} */
-  const target = node;
+  const target: HTMLElement = node;
   if (onClick) target.addEventListener("click", onClick);
   if (onKeydown) target.addEventListener("keydown", onKeydown);
   if (onMouseenter) target.addEventListener("mouseenter", onMouseenter);
@@ -114,7 +99,6 @@ export function el(tag, attrs = {}, children = []) {
 /**
  * Shared step-player controls (scrubber, prev/play/next/full, hint card)
  * reused by Tango, Queens, Mini Sudoku, and Sumbreak.
- * @param {import("./src/types/ui").StepOptions} options
  */
 export function createStepController({
   maxStep,
@@ -134,7 +118,7 @@ export function createStepController({
   registerTimer,
   getTimer,
   stopTimer,
-}) {
+}: StepOptions) {
   let step = initialStep;
 
   const hintCard = includeHintCard ? el("div", { className: "sudoku-hint-card" }) : null;
@@ -166,8 +150,7 @@ export function createStepController({
     playBtn.textContent = step >= maxStep && replayLabel !== playLabel ? replayLabel : playLabel;
   }
 
-  /** @param {number} next */
-  function goTo(next, { stop = true } = {}) {
+  function goTo(next: number, { stop = true } = {}) {
     if (onBeforeStep) onBeforeStep();
     step = Math.max(0, Math.min(maxStep, next));
     if (stop) stopPlay();
@@ -175,11 +158,7 @@ export function createStepController({
     onStepChange(step);
   }
 
-  /**
-   * @param {string | null} tag
-   * @param {string} text
-   */
-  function setHint(tag, text) {
+  function setHint(tag: string | null, text: string) {
     if (!hintCard) return;
     hintCard.replaceChildren();
     if (tag) {
@@ -253,8 +232,7 @@ export function createStepController({
     playBtn,
     nextBtn,
     getStep: () => step,
-    /** @param {number} next */
-    setStepInternal: (next) => {
+    setStepInternal: (next: number) => {
       step = Math.max(0, Math.min(maxStep, next));
       syncControls();
     },
@@ -263,8 +241,7 @@ export function createStepController({
     togglePlay,
     setHint,
     syncControls,
-    /** @param {HTMLElement} container */
-    mount(container) {
+    mount(container: HTMLElement) {
       if (maxStep > 0) {
         if (hintCard) container.appendChild(hintCard);
         container.appendChild(scrubber);
@@ -274,20 +251,13 @@ export function createStepController({
   };
 }
 
-/**
- * @template {Element} T
- * @param {string} selector
- * @param {new () => T} type
- * @returns {T}
- */
-export function requireElement(selector, type) {
+export function requireElement<T extends Element>(selector: string, type: new () => T): T {
   const node = document.querySelector(selector);
   if (!(node instanceof type)) throw new Error(`Missing or invalid element: ${selector}`);
   return node;
 }
 
-/** @param {string} id */
-export function byId(id) {
+export function byId(id: string) {
   const node = document.getElementById(id);
   if (!node) throw new Error(`Missing element: #${id}`);
   return node;

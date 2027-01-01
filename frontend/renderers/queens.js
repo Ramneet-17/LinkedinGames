@@ -6,7 +6,7 @@ import {
   REGION_VARS,
   createStepController,
   el,
-} from "../shared.js";
+} from "../src/shared";
 
 const KIND_LABELS = {
   region_single: "Region single",

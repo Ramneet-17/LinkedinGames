@@ -1,7 +1,7 @@
 import type { ApiArguments, ApiResponses } from "../../types/api";
 import type { PlayableGame } from "../../types/games";
 import type { Game, Solution, CardStatus } from "../../types/app";
-import { byId, requireElement, el } from "../../../shared.js";
+import { byId, requireElement, el } from "../../shared";
 import {
   state, init, openStage, closeStage, showNotice, setBadges, renderSolution,
   playableGames, updateProgress, renderGamesGrid, renderStageTabs, hydrateEntries,

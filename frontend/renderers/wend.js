@@ -1,5 +1,5 @@
 // @ts-check
-import { cellAt, requiredAt, REGION_VARS, WEND_PATH_VARS, el } from "../shared.js";
+import { cellAt, requiredAt, REGION_VARS, WEND_PATH_VARS, el } from "../src/shared";
 
 /**
  * @param {HTMLElement} container
