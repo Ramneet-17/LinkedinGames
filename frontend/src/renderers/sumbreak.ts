@@ -1,8 +1,8 @@
-// @ts-check
-import { cellAt, requiredAt, createStepController, el } from "../src/shared";
+import type { Position, SumbreakCell, SumbreakResult } from "../types/games";
+import type { RendererContext } from "../types/ui";
+import { cellAt, requiredAt, createStepController, el } from "../shared";
 
-/** @param {Exclude<import("../src/types/games").SumbreakCell, {kind: "empty"}>} cellData */
-function bubbleStyleFor(cellData) {
+function bubbleStyleFor(cellData: Exclude<SumbreakCell, { kind: "empty" }>) {
   if (cellData.kind === "op") return "background:var(--sb-op-bg);color:var(--sb-op-ink);";
   const v = Math.abs(cellData.value || 0);
   if (v <= 1) return "background:var(--sb-1-bg);color:var(--sb-1-ink);";
@@ -14,16 +14,9 @@ function bubbleStyleFor(cellData) {
   return "background:var(--sb-hi-bg);color:var(--sb-hi-ink);";
 }
 
-/**
- * @param {HTMLElement} container
- * @param {import("../src/types/games").SumbreakResult} data
- * @param {import("../src/types/ui").RendererContext} ctx
- */
-export function renderSumbreak(container, data, ctx) {
-  /** @type {number | null} */
-  let mergeTimer = null;
-  /** @type {import("../src/types/games").Position | null} */
-  let popCoord = null;
+export function renderSumbreak(container: HTMLElement, data: SumbreakResult, ctx: RendererContext) {
+  let mergeTimer: number | null = null;
+  let popCoord: Position | null = null;
   const maxStep = data.steps.length - 1;
   const slotSize = window.innerWidth <= 600 ? 46 : 64;
   const gap = 12;
@@ -37,8 +30,7 @@ export function renderSumbreak(container, data, ctx) {
   const boardHost = el("div");
   const moveLabel = el("div", { className: "sb-move-readout" });
   const history = el("div", { className: "sb-history" });
-  /** @type {Record<string, HTMLElement>} */
-  let activeBubbleMap = {};
+  let activeBubbleMap: Record<string, HTMLElement> = {};
 
   const player = createStepController({
     maxStep,
@@ -62,15 +54,13 @@ export function renderSumbreak(container, data, ctx) {
     onStepChange: draw,
   });
 
-  /** @param {number} index */
-  function moveAt(index) {
+  function moveAt(index: number) {
     const move = requiredAt(data.steps, index).move;
     if (!move) throw new Error(`Missing Sumbreak move at step ${index}`);
     return move;
   }
 
-  /** @type {HTMLElement[]} */
-  const stepChips = [];
+  const stepChips: HTMLElement[] = [];
   for (let i = 1; i <= maxStep; i++) {
     const mv = moveAt(i);
     const chip = el("button", {
@@ -107,8 +97,7 @@ export function renderSumbreak(container, data, ctx) {
     }, 260);
   }
 
-  /** @param {number} current */
-  function draw(current) {
+  function draw(current: number) {
     const snap = requiredAt(data.steps, current);
     const nextMove = current < maxStep ? moveAt(current + 1) : null;
     activeBubbleMap = {};

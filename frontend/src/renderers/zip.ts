@@ -1,26 +1,20 @@
-// @ts-check
-import { el } from "../src/shared";
+import type { ZipResult } from "../types/games";
+import type { RendererContext } from "../types/ui";
+import { el } from "../shared";
 
-/**
- * @param {HTMLElement} container
- * @param {import("../src/types/games").ZipResult} data
- * @param {import("../src/types/ui").RendererContext} ctx
- */
-export function renderZip(container, data, ctx) {
+export function renderZip(container: HTMLElement, data: ZipResult, ctx: RendererContext) {
   const { rows, cols, numbers, walls, path } = data;
   const maxBoard = ctx.isInspectorOpen() ? 50 : 62;
   const cellSize =
     window.innerWidth <= 600
       ? 38
       : Math.min(maxBoard, Math.floor(500 / Math.max(rows, cols)));
-  /** @type {Record<string, number>} */
-  const waypointMap = {};
+  const waypointMap: Record<string, number> = {};
   const maxWaypoint = Math.max(...Object.keys(numbers).map(Number));
   for (const [num, [r, c]] of Object.entries(numbers)) {
     waypointMap[`${r},${c}`] = Number(num);
   }
-  /** @type {Record<string, number>} */
-  const stepMap = {};
+  const stepMap: Record<string, number> = {};
   path.forEach(([r, c], i) => {
     stepMap[`${r},${c}`] = i + 1;
   });

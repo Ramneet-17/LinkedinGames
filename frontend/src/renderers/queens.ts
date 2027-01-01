@@ -1,4 +1,5 @@
-// @ts-check
+import type { Position, QueensResult } from "../types/games";
+import type { RendererContext } from "../types/ui";
 import {
   cellAt,
   requiredAt,
@@ -6,7 +7,7 @@ import {
   REGION_VARS,
   createStepController,
   el,
-} from "../src/shared";
+} from "../shared";
 
 const KIND_LABELS = {
   region_single: "Region single",
@@ -15,15 +16,9 @@ const KIND_LABELS = {
   deduction: "Deduction",
 };
 
-/**
- * @param {HTMLElement} container
- * @param {import("../src/types/games").QueensResult} data
- * @param {import("../src/types/ui").RendererContext} ctx
- */
-export function renderQueens(container, data, ctx) {
+export function renderQueens(container: HTMLElement, data: QueensResult, ctx: RendererContext) {
   const n = data.size;
-  /** @type {import("../src/types/games").QueensResult["steps"]} */
-  const steps = Array.isArray(data.steps) && data.steps.length
+  const steps: QueensResult["steps"] = Array.isArray(data.steps) && data.steps.length
     ? data.steps
     : data.queens.map(([r, c], i) => ({
         step: i + 1,
@@ -38,8 +33,7 @@ export function renderQueens(container, data, ctx) {
       }));
   const maxStep = steps.length;
 
-  /** @type {Record<string, string>} */
-  const regionColors = Object.create(null);
+  const regionColors: Record<string, string> = Object.create(null);
   let idx = 0;
   for (const row of data.grid) {
     for (const label of row) {
@@ -50,8 +44,7 @@ export function renderQueens(container, data, ctx) {
     }
   }
 
-  /** @type {import("../src/types/games").Position | null} */
-  let selectedQueen = null;
+  let selectedQueen: Position | null = null;
   let showX = false;
 
   const frame = el("div", { className: "board-frame" });
@@ -59,8 +52,7 @@ export function renderQueens(container, data, ctx) {
     className: "board-grid",
     style: `grid-template-columns: repeat(${n}, auto);`,
   });
-  /** @type {{ r: number, c: number, node: HTMLElement, label: string }[]} */
-  const cells = [];
+  const cells: { r: number; c: number; node: HTMLElement; label: string }[] = [];
 
   for (let r = 0; r < n; r++) {
     for (let c = 0; c < n; c++) {
@@ -142,8 +134,7 @@ export function renderQueens(container, data, ctx) {
     })
   );
 
-  /** @param {number} currentStep */
-  function syncView(currentStep) {
+  function syncView(currentStep: number) {
     const placed = new Set();
     const elimSet = new Set();
     for (const s of steps.slice(0, currentStep)) {
