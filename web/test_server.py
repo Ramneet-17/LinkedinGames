@@ -1,0 +1,195 @@
+import io
+import json
+import unittest
+import urllib.error
+from pathlib import Path
+from typing import Dict, Optional, Tuple
+
+import server
+
+
+class _FakeResponse:
+    def __init__(self, body: str, status: int = 200):
+        self._body = body.encode("utf-8")
+        self.status = status
+
+    def read(self, _limit: int = -1) -> bytes:
+        return self._body
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_args):
+        return False
+
+
+class _MockSocket:
+    def __init__(self, raw_request: bytes):
+        self._in = io.BytesIO(raw_request)
+        self._out = io.BytesIO()
+
+    def makefile(self, mode: str, *_args, **_kwargs):
+        if "r" in mode:
+            return self._in
+        return self._out
+
+    def sendall(self, data: bytes) -> None:
+        self._out.write(data)
+
+    def get_response(self) -> Tuple[int, Dict[str, str], str]:
+        raw = self._out.getvalue().decode("utf-8")
+        head, body = raw.split("\r\n\r\n", 1)
+        lines = head.split("\r\n")
+        status = int(lines[0].split(" ", 2)[1])
+        headers: Dict[str, str] = {}
+        for line in lines[1:]:
+            k, v = line.split(":", 1)
+            headers[k.strip()] = v.strip()
+        return status, headers, body
+
+
+def _dispatch(
+    handler_cls: type,
+    method: str,
+    path: str,
+    body_obj: Optional[dict] = None,
+) -> Tuple[int, Dict[str, str], str]:
+    body_bytes = b""
+    headers = ["Host: 127.0.0.1"]
+    if body_obj is not None:
+        body_bytes = json.dumps(body_obj).encode("utf-8")
+        headers.append("Content-Type: application/json")
+        headers.append(f"Content-Length: {len(body_bytes)}")
+    raw_req = (
+        f"{method} {path} HTTP/1.1\r\n" + "\r\n".join(headers) + "\r\n\r\n"
+    ).encode("utf-8") + body_bytes
+    sock = _MockSocket(raw_req)
+    # BaseHTTPRequestHandler processes a single request inside __init__
+    handler_cls(sock, ("127.0.0.1", 50000), None)
+    return sock.get_response()
+
+
+class TestWebServer(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        def fake_fetcher(game_id: str):
+            return {
+                "ok": False,
+                "status": "requires_browser",
+                "game": game_id,
+                "url": server.GAMES[game_id]["url"],
+                "message": "Fake: LinkedIn requires JS/browser.",
+            }
+
+        cls.handler_cls = server.make_handler(fake_fetcher)
+
+    def _get(self, path: str):
+        return _dispatch(self.handler_cls, "GET", path)
+
+    def _post(self, path: str, payload: dict):
+        status, headers, body = _dispatch(self.handler_cls, "POST", path, payload)
+        return status, headers, json.loads(body)
+
+    def test_games_list_and_no_store_headers(self):
+        status, headers, body = self._get("/api/games")
+        self.assertEqual(status, 200)
+        self.assertIn("no-store", headers.get("Cache-Control", ""))
+        data = json.loads(body)
+        self.assertTrue(data["ok"])
+        self.assertEqual(data["storage"], "none")
+        ids = [g["id"] for g in data["games"]]
+        self.assertEqual(ids, ["queens", "zip", "mini-sudoku", "patches", "wend", "sumbreak"])
+
+    def test_static_assets_served_no_store(self):
+        for route in ("/", "/styles.css", "/app.js"):
+            status, headers, body = self._get(route)
+            self.assertEqual(status, 200)
+            self.assertIn("no-store", headers.get("Cache-Control", ""))
+            self.assertTrue(len(body) > 50)
+
+    def test_no_storage_apis_in_frontend(self):
+        js = (Path(__file__).resolve().parent / "app.js").read_text(encoding="utf-8")
+        code_lines = [
+            line
+            for line in js.splitlines()
+            if not line.strip().startswith(("*", "/*", "//"))
+        ]
+        code = "\n".join(code_lines)
+        for forbidden in ("localStorage", "sessionStorage", "document.cookie", "indexedDB"):
+            self.assertNotIn(forbidden, code)
+
+    def test_solve_all_six_samples_verified(self):
+        for gid in server.GAME_ORDER:
+            status, headers, data = self._post(f"/api/solve/{gid}", {"sample": True})
+            self.assertEqual(status, 200, f"Failed for {gid}: {data}")
+            self.assertIn("no-store", headers.get("Cache-Control", ""))
+            self.assertTrue(data["ok"])
+            self.assertEqual(data["source"], "sample")
+            self.assertTrue(data["result"]["verified"], f"Unverified solution for {gid}")
+
+    def test_solve_custom_input_and_invalid_input(self):
+        status, _, data = self._post(
+            "/api/solve/queens", {"input": "AAABB\nACBBB\nCCDBB\nCDDEE\nDDDEE"}
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(data["source"], "custom")
+        self.assertTrue(data["result"]["verified"])
+
+        bad_status, _, bad_data = self._post("/api/solve/queens", {"input": "AA\nBBB"})
+        self.assertEqual(bad_status, 400)
+        self.assertFalse(bad_data["ok"])
+
+        empty_status, _, empty_data = self._post("/api/solve/zip", {"input": "   "})
+        self.assertEqual(empty_status, 400)
+        self.assertFalse(empty_data["ok"])
+
+    def test_sample_endpoint_returns_text(self):
+        status, headers, body = self._get("/api/sample/queens")
+        self.assertEqual(status, 200)
+        self.assertIn("no-store", headers.get("Cache-Control", ""))
+        data = json.loads(body)
+        self.assertTrue(data["ok"])
+        self.assertIn("B", data["input"])
+
+    def test_fetch_and_solve_honest_fallback(self):
+        status, _, data = self._post("/api/fetch-and-solve/queens", {})
+        self.assertEqual(status, 200)
+        self.assertFalse(data["ok"])
+        self.assertEqual(data["status"], "requires_browser")
+
+    def test_fetch_classifier_handles_authwall_and_captcha(self):
+        res_auth = server.classify_linkedin_html("<html>Please Sign in to LinkedIn</html>")
+        self.assertEqual(res_auth["status"], "requires_browser")
+
+        res_cap = server.classify_linkedin_html("<html>Security verification CAPTCHA</html>")
+        self.assertEqual(res_cap["status"], "blocked")
+
+        res_spa = server.classify_linkedin_html('<html><script src="app.js"></script></html>')
+        self.assertEqual(res_spa["status"], "requires_browser")
+
+    def test_fetch_linkedin_puzzle_handles_http_errors(self):
+        def fake_403(_req, timeout=8.0):
+            raise urllib.error.HTTPError(
+                "https://www.linkedin.com/games/queens", 403, "Forbidden", {}, None
+            )
+
+        res = server.fetch_linkedin_puzzle("queens", opener=fake_403)
+        self.assertFalse(res["ok"])
+        self.assertEqual(res["status"], "blocked")
+
+        def fake_ok(_req, timeout=8.0):
+            return _FakeResponse('<html><script src="bundle.js"></script></html>')
+
+        res2 = server.fetch_linkedin_puzzle("zip", opener=fake_ok)
+        self.assertFalse(res2["ok"])
+        self.assertEqual(res2["status"], "requires_browser")
+
+    def test_unknown_game_and_traversal_rejected(self):
+        st, _, _ = self._post("/api/solve/unknown", {"sample": True})
+        self.assertEqual(st, 404)
+        st2, _, _ = self._get("/../queens/solver.py")
+        self.assertEqual(st2, 404)
+
+
+if __name__ == "__main__":
+    unittest.main()

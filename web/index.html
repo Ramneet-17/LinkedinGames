@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>LinkedIn Games Solver — Stateless</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">in</div>
+        <div>
+          <h1>LinkedIn Games Solver</h1>
+          <p class="subtitle">Queens · Zip · Mini Sudoku · Patches · Wend · Sumbreak</p>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <span class="pill pill-privacy" title="No database, no cookies, no localStorage, Cache-Control: no-store">
+          Zero Storage
+        </span>
+        <button id="fetch-all-btn" class="btn btn-primary" type="button">
+          Check All 6 Live
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="intro-banner">
+      <div>
+        <h2>Today's Games</h2>
+        <p>
+          Click any game to try a live public fetch from LinkedIn, solve a sample board, or
+          paste today's grid directly. Everything runs in memory and is discarded immediately.
+        </p>
+      </div>
+    </section>
+
+    <section id="games-grid" class="games-grid" aria-label="LinkedIn daily games">
+      <!-- Populated by app.js -->
+    </section>
+
+    <section id="workspace" class="workspace hidden" aria-live="polite">
+      <div class="workspace-header">
+        <div>
+          <div class="workspace-title-row">
+            <h2 id="ws-title">Game</h2>
+            <span id="ws-source-badge" class="pill hidden"></span>
+            <span id="ws-verified-badge" class="pill pill-ok hidden">Verified</span>
+            <span id="ws-unique-badge" class="pill hidden"></span>
+          </div>
+          <p id="ws-summary" class="ws-summary"></p>
+        </div>
+        <div class="workspace-actions">
+          <a id="ws-linkedin-link" class="btn btn-ghost" href="https://www.linkedin.com/games" target="_blank" rel="noopener noreferrer">
+            Open on LinkedIn ↗
+          </a>
+          <button id="ws-close-btn" class="btn btn-ghost" type="button">Close</button>
+        </div>
+      </div>
+
+      <div id="ws-notice" class="notice hidden"></div>
+
+      <div class="workspace-body">
+        <div class="solution-pane">
+          <div id="solution-visual" class="solution-visual">
+            <p class="empty-hint">Select Fetch &amp; Solve, Try Sample, or paste a puzzle to view the solution.</p>
+          </div>
+        </div>
+
+        <aside class="input-pane">
+          <div class="input-pane-head">
+            <h3>Puzzle Input</h3>
+            <div class="input-quick-actions">
+              <button id="ws-fetch-btn" class="btn btn-sm btn-secondary" type="button">Fetch Live</button>
+              <button id="ws-sample-btn" class="btn btn-sm btn-ghost" type="button">Load Sample</button>
+              <button id="ws-clear-btn" class="btn btn-sm btn-ghost" type="button">Clear</button>
+            </div>
+          </div>
+          <p id="ws-hint" class="input-hint"></p>
+          <textarea id="ws-input" spellcheck="false" placeholder="Paste puzzle input here..."></textarea>
+          <div class="input-submit-row">
+            <button id="ws-solve-btn" class="btn btn-primary" type="button">Solve in Memory</button>
+            <span id="ws-timing" class="timing"></span>
+          </div>
+        </aside>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <p>Stateless local server · No database · No cookies · No localStorage · No saved puzzles</p>
+  </footer>
+
+  <script src="/app.js"></script>
+</body>
+</html>

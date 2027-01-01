@@ -1,0 +1,44 @@
+# LinkedIn Games Solver Web UI
+
+Zero-dependency, **stateless** local web dashboard for all 6 implemented solvers: **Queens**, **Zip**, **Mini Sudoku**, **Patches**, **Wend**, and **Sumbreak**.
+
+## Start the Server
+
+```bash
+python3 web/server.py
+```
+
+Open `http://127.0.0.1:8000` in your browser.
+
+Custom host/port:
+
+```bash
+python3 web/server.py --host 127.0.0.1 --port 8080
+```
+
+## Zero-Storage Guarantee
+
+- No database, no SQLite, no saved puzzle files, no temp files, no cookies, no `localStorage`, no `sessionStorage`, and no `IndexedDB`.
+- Every HTTP response sets `Cache-Control: no-store, no-cache, must-revalidate, max-age=0` and `Pragma: no-cache`.
+- Each solve runs in memory using the repo's solver modules (`queens/`, `zip/`, `mini-sudoku/`, `patches/`, `wend/`, `sumbreak/`), independently runs `verify_solution()`, returns JSON, and discards the puzzle immediately.
+
+## Live Fetch Note
+
+Clicking **Fetch & Solve** (or **Check All 6 Live**) performs a plain unauthenticated `GET` to the public LinkedIn game page (`https://www.linkedin.com/games/<game>`). It never replays credentials, never probes undocumented APIs, and never bypasses login walls or CAPTCHAs.
+
+Because LinkedIn renders daily boards dynamically via client-side JavaScript and restricts automated HTTP requests, live HTTP fetching typically reports `requires_browser` or `blocked`. When that happens, open the game directly in your browser and paste the board into the **Puzzle Input** box to solve it in memory (never silently substituted with sample data).
+
+## Visual Renderers
+
+- **Queens:** color-coded region grid with queen crowns and coordinates.
+- **Zip:** thick wall borders, waypoints, and continuous SVG path overlay.
+- **Mini Sudoku:** 6×6 grid with bold 2×3 box borders distinguishing clues from solved digits.
+- **Patches:** merged color-coded rectangles with area/shape clues (`S`, `W`, `T`, `A`) and legend.
+- **Wend:** letter grid with blocked cells, color-coded snaking SVG paths, and word list.
+- **Sumbreak:** interactive step-by-step board player showing every merge down to the final tile.
+
+## Tests
+
+```bash
+python3 -m unittest discover -s web -v
+```
