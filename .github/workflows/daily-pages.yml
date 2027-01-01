@@ -1,0 +1,80 @@
+name: Daily Fetch & Publish GitHub Pages
+
+on:
+  schedule:
+    # Runs daily at 01:15 UTC (~06:45 IST) shortly after puzzle rollover.
+    - cron: "15 1 * * *"
+  workflow_dispatch:
+  push:
+    branches: ["main"]
+    paths:
+      - "web/static/**"
+      - "web/build_snapshot.py"
+      - ".github/workflows/daily-pages.yml"
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages-daily"
+  cancel-in-progress: false
+
+jobs:
+  fetch-and-deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+
+      - name: Install Python dependencies
+        run: pip install -r requirements.txt
+
+      - name: Verify headless Chrome is available
+        run: |
+          if ! command -v google-chrome >/dev/null 2>&1 && ! command -v chromium >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y chromium-browser
+          fi
+          command -v google-chrome || command -v chromium || command -v chromium-browser
+
+      - name: Fetch and solve today's puzzles into static JSON
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || !hashFiles('web/static/data/today.json')
+        run: python web/build_snapshot.py --output web/static/data/today.json --allow-empty
+
+      - name: Commit updated daily snapshot to repository
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        run: |
+          if [ -f web/static/data/today.json ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add web/static/data/today.json
+            if ! git diff --cached --quiet; then
+              git commit -m "chore(snapshot): update daily puzzles ($(date -u +%Y-%m-%d)) [skip ci]"
+              git push
+            else
+              echo "Snapshot unchanged; nothing to commit."
+            fi
+          fi
+
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload static site artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: "web/static"
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

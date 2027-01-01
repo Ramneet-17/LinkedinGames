@@ -123,6 +123,21 @@ for dir in queens zip mini-sudoku patches wend sumbreak tango web; do
 done
 ```
 
+## GitHub Actions & Static Pages Snapshot
+
+A daily workflow (`.github/workflows/daily-pages.yml`) runs `web/build_snapshot.py` in headless incognito Chrome, saves the solved snapshot to `web/static/data/today.json`, and deploys `web/static/` to **GitHub Pages**.
+
+When opened without the FastAPI backend (such as on GitHub Pages), `web/static/app.js` automatically switches to **Static Snapshot mode**, rendering all solved boards and step-by-step logical flows from `./data/today.json` while hiding server-only controls (`Clear cache`, `Re-fetch`, `Input & OCR`).
+
+> **Note:** GitHub Pages is free on **public** repositories (private-repo Pages requires GitHub Pro, Team, or Student Developer Pack). Also, LinkedIn occasionally challenges automated requests from datacenter/CI IPs — any blocked game is recorded honestly as unavailable instead of failing the workflow.
+
+To test the static build locally:
+
+```bash
+.venv/bin/python web/build_snapshot.py --samples-only
+.venv/bin/python -m http.server 8090 --directory web/static
+```
+
 Syntax-check all frontend ES modules (requires Node.js):
 
 ```bash

@@ -32,7 +32,10 @@ const state = {
   games: [],
   activeGameId: null,
   cardStatus: {},
-  solutions: {}, // Mirrors server RAM-only session cache while tab is open.
+  solutions: {}, // Mirrors server RAM-only session cache (or static snapshot) while tab is open.
+  snapshotErrors: {},
+  staticMode: false,
+  snapshotDate: null,
   stepTimer: null,
   boardKeyHandler: null,
   inspectorOpen: false,
@@ -266,37 +269,59 @@ function renderGamesGrid() {
             el("span", { text: statusText }),
           ]),
           el("div", { className: "card-foot" }, [
-            el("button", {
-              className: `btn btn-sm ${cached ? "btn-quiet" : "btn-primary"}`,
-              type: "button",
-              disabled: isLoading,
-              text: isLoading ? "Fetching..." : cached ? "View solution" : "Fetch live",
-              onClick: (e) => {
-                e.stopPropagation();
-                if (cached) openStage(game.id, { showCached: true });
-                else openAndFetch(game.id);
-              },
-            }),
-            el("div", { className: "card-quiet-links" }, [
-              el("button", {
-                className: "link-btn",
-                type: "button",
-                text: "Sample",
-                onClick: (e) => {
-                  e.stopPropagation();
-                  openAndSolveSample(game.id);
-                },
-              }),
-              el("button", {
-                className: "link-btn",
-                type: "button",
-                text: "Edit",
-                onClick: (e) => {
-                  e.stopPropagation();
-                  openStage(game.id, { focusInput: true, showCached: true });
-                },
-              }),
-            ]),
+            state.staticMode && !cached
+              ? el("a", {
+                  className: "btn btn-sm btn-quiet",
+                  href: game.url,
+                  target: "_blank",
+                  rel: "noopener noreferrer",
+                  text: "Open on LinkedIn",
+                  onClick: (e) => e.stopPropagation(),
+                })
+              : el("button", {
+                  className: `btn btn-sm ${cached ? "btn-quiet" : "btn-primary"}`,
+                  type: "button",
+                  disabled: isLoading,
+                  text: isLoading ? "Fetching..." : cached ? "View solution" : "Fetch live",
+                  onClick: (e) => {
+                    e.stopPropagation();
+                    if (cached) openStage(game.id, { showCached: true });
+                    else openAndFetch(game.id);
+                  },
+                }),
+            state.staticMode
+              ? cached
+                ? el("div", { className: "card-quiet-links" }, [
+                    el("a", {
+                      className: "link-btn",
+                      href: game.url,
+                      target: "_blank",
+                      rel: "noopener noreferrer",
+                      text: "Play",
+                      onClick: (e) => e.stopPropagation(),
+                    }),
+                  ])
+                : null
+              : el("div", { className: "card-quiet-links" }, [
+                  el("button", {
+                    className: "link-btn",
+                    type: "button",
+                    text: "Sample",
+                    onClick: (e) => {
+                      e.stopPropagation();
+                      openAndSolveSample(game.id);
+                    },
+                  }),
+                  el("button", {
+                    className: "link-btn",
+                    type: "button",
+                    text: "Edit",
+                    onClick: (e) => {
+                      e.stopPropagation();
+                      openStage(game.id, { focusInput: true, showCached: true });
+                    },
+                  }),
+                ]),
           ]),
         ]
       )
@@ -441,14 +466,21 @@ function openStage(gameId, { focusInput = false, showCached = true } = {}) {
       document.getElementById("ws-input").value = "";
       document.getElementById("ws-summary").textContent = "";
       document.getElementById("ws-timing").textContent = "";
-      showNotice(null, "");
       setBadges({});
-      document.getElementById("solution-visual").innerHTML =
-        '<p class="empty-state">Choose Fetch live, try a sample board, or open Input & OCR to view a solution.</p>';
+      const snapErr = state.staticMode ? state.snapshotErrors[gameId] : null;
+      if (snapErr) {
+        showNotice("warn", snapErr.message || "Unavailable in today's snapshot.");
+        document.getElementById("solution-visual").innerHTML =
+          '<p class="empty-state">Today\'s board could not be fetched automatically by the daily GitHub Action. Open the game directly on LinkedIn using the button above.</p>';
+      } else {
+        showNotice(null, "");
+        document.getElementById("solution-visual").innerHTML =
+          '<p class="empty-state">Choose Fetch live, try a sample board, or open Input & OCR to view a solution.</p>';
+      }
     }
   }
 
-  if (focusInput) setInspectorOpen(true);
+  if (focusInput && !state.staticMode) setInspectorOpen(true);
 
   renderGamesGrid();
   renderStageTabs();
@@ -676,18 +708,43 @@ async function clearServerCache() {
   }
 }
 
-async function init() {
-  const prefersDark =
-    window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
-  applyTheme(prefersDark ? "dark" : "light");
+function applyStaticModeChrome() {
+  const ramLabel = document.getElementById("ram-usage-label");
+  if (ramLabel) {
+    ramLabel.textContent = state.snapshotDate
+      ? `Snapshot (${state.snapshotDate})`
+      : "Static snapshot";
+  }
+  const privacyChip = document.querySelector(".privacy-chip");
+  if (privacyChip) {
+    privacyChip.setAttribute(
+      "title",
+      "Static daily snapshot served from GitHub Pages. Zero cookies, zero trackers, zero storage."
+    );
+  }
+  [
+    "clear-cache-btn",
+    "fetch-all-btn",
+    "welcome-fetch-all",
+    "ws-toggle-input-btn",
+    "footer-docs-sep",
+    "footer-docs-link",
+  ].forEach((id) => {
+    const node = document.getElementById(id);
+    if (node) node.classList.add("hidden");
+  });
+  const welcomeCopy = document.querySelector("#stage-welcome p");
+  if (welcomeCopy) {
+    welcomeCopy.textContent = state.snapshotDate
+      ? `Select any puzzle on the left to inspect today's verified solutions (${state.snapshotDate}) with step-by-step logical flows.`
+      : "Select any puzzle on the left to inspect verified solutions with step-by-step logical flows.";
+  }
+  const footerMode = document.getElementById("footer-mode-label");
+  if (footerMode) footerMode.textContent = "Static daily snapshot (GitHub Pages)";
+}
 
-  const [gamesRes, cacheRes] = await Promise.all([apiJson("/api/games"), apiJson("/api/cache")]);
-  state.games = gamesRes.data.games || [];
-  updateRamUsage(
-    cacheRes.data && typeof cacheRes.data.cache_bytes === "number" ? cacheRes.data.cache_bytes : 0
-  );
-  const entries = (cacheRes.data && cacheRes.data.entries) || {};
-  for (const [gid, entry] of Object.entries(entries)) {
+function hydrateEntries(entries, { cachedSuffix = " (cached)" } = {}) {
+  for (const [gid, entry] of Object.entries(entries || {})) {
     if (entry && entry.result) {
       state.solutions[gid] = entry;
       const srcLabel =
@@ -700,14 +757,72 @@ async function init() {
           : "Solved";
       state.cardStatus[gid] = {
         kind: "ok",
-        text: `${srcLabel} in ${entry.result.elapsed_ms} ms (cached)`,
+        text: `${srcLabel} in ${entry.result.elapsed_ms} ms${cachedSuffix}`,
         loading: false,
       };
     }
   }
+}
+
+async function init() {
+  const prefersDark =
+    window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+  applyTheme(prefersDark ? "dark" : "light");
+
+  let loadedBackend = false;
+  try {
+    const [gamesRes, cacheRes] = await Promise.all([apiJson("/api/games"), apiJson("/api/cache")]);
+    if (gamesRes.status === 200 && gamesRes.data && Array.isArray(gamesRes.data.games)) {
+      state.games = gamesRes.data.games;
+      updateRamUsage(
+        cacheRes.data && typeof cacheRes.data.cache_bytes === "number"
+          ? cacheRes.data.cache_bytes
+          : 0
+      );
+      hydrateEntries((cacheRes.data && cacheRes.data.entries) || {});
+      loadedBackend = true;
+    }
+  } catch {
+    loadedBackend = false;
+  }
+
+  if (!loadedBackend) {
+    state.staticMode = true;
+    try {
+      const snapRes = await fetch("./data/today.json", { cache: "no-store" });
+      if (!snapRes.ok) throw new Error(`HTTP ${snapRes.status}`);
+      const snap = await snapRes.json();
+      state.games = snap.games || [];
+      state.snapshotDate = snap.date || null;
+      state.snapshotErrors = snap.errors || {};
+      hydrateEntries(snap.entries || {}, { cachedSuffix: "" });
+      for (const [gid, err] of Object.entries(state.snapshotErrors)) {
+        if (!state.solutions[gid]) {
+          state.cardStatus[gid] = {
+            kind: "warn",
+            text: err.status === "blocked" ? "Blocked on CI" : "Unavailable today",
+            loading: false,
+          };
+        }
+      }
+    } catch {
+      const welcomeCopy = document.querySelector("#stage-welcome p");
+      if (welcomeCopy) {
+        welcomeCopy.textContent = "Could not load today's static snapshot (./data/today.json).";
+      }
+    }
+    applyStaticModeChrome();
+  }
+
   updateProgress();
   renderGamesGrid();
   renderStageTabs();
+
+  // In static mode, open the first solved puzzle right away so visitors see a live board immediately.
+  if (state.staticMode) {
+    const firstSolved = playableGames().find((g) => Boolean(state.solutions[g.id]));
+    if (firstSolved) openStage(firstSolved.id, { showCached: true });
+  }
 
   document.getElementById("theme-toggle").addEventListener("click", () => {
     applyTheme(state.theme === "dark" ? "light" : "dark");
@@ -753,7 +868,7 @@ async function init() {
     const isHardReload =
       ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === "r") ||
       (e.ctrlKey && e.key === "F5");
-    if (isHardReload && navigator.sendBeacon) {
+    if (!state.staticMode && isHardReload && navigator.sendBeacon) {
       navigator.sendBeacon("/api/cache/clear");
       return;
     }

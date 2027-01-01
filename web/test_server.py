@@ -561,6 +561,30 @@ class TestWebServer(unittest.TestCase):
         self.assertEqual(self.client.post("/api/solve/unknown", json={"sample": True}).status_code, 404)
         self.assertEqual(self.client.get("/../queens/solver.py").status_code, 404)
 
+    def test_build_snapshot_partial_success_and_samples(self):
+        import build_snapshot
+
+        sample_snap = build_snapshot.build_snapshot(samples_only=True)
+        self.assertEqual(sample_snap["mode"], "static_snapshot")
+        self.assertEqual(len(sample_snap["entries"]), len(server.PLAYABLE_GAME_ORDER))
+        self.assertEqual(sample_snap["errors"], {})
+        self.assertEqual(len(sample_snap["games"]), len(server.GAME_ORDER))
+
+        def partial_fetcher(game_id: str):
+            if game_id == "queens":
+                return {
+                    "ok": True,
+                    "source": "linkedin_live",
+                    "puzzle_text": "AA\nBB",
+                    "result": {"game": "queens", "verified": True, "elapsed_ms": 1.2},
+                }
+            return {"ok": False, "status": "blocked", "message": "Blocked on CI"}
+
+        partial_snap = build_snapshot.build_snapshot(fetcher=partial_fetcher)
+        self.assertEqual(list(partial_snap["entries"].keys()), ["queens"])
+        self.assertEqual(partial_snap["errors"]["tango"]["status"], "blocked")
+        self.assertNotIn("pinpoint", partial_snap["errors"])
+
 
 if __name__ == "__main__":
     unittest.main()
