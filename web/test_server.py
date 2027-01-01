@@ -167,6 +167,18 @@ class TestWebServer(unittest.TestCase):
         res_spa = server.classify_linkedin_html('<html><script src="app.js"></script></html>')
         self.assertEqual(res_spa["status"], "requires_browser")
 
+        res_recaptcha_cfg = server.classify_linkedin_html(
+            '<html><head><title>Queens | LinkedIn</title></head>'
+            '<script>window.__como_rehydration__ = ["recaptchaV3Config:{recaptchaV3SiteKey:abc}"]</script>'
+            "</html>"
+        )
+        self.assertEqual(res_recaptcha_cfg["status"], "requires_browser")
+
+        res_iframe = server.classify_linkedin_html(
+            '<html><div class="game-launch-page__iframe-container"></div></html>'
+        )
+        self.assertEqual(res_iframe["status"], "requires_browser")
+
     def test_fetch_linkedin_puzzle_handles_http_errors(self):
         def fake_403(_req, timeout=8.0):
             raise urllib.error.HTTPError(

@@ -376,13 +376,21 @@ def solve_game(game_id: str, text: str, words: Optional[List[str]] = None) -> Di
 def classify_linkedin_html(html: str) -> Dict[str, Any]:
     """Inspect public LinkedIn HTML honestly without bypassing gates.
 
-    Returns either {"status": "requires_browser" | "blocked", "message": ...}
-    or {"status": "parsed", "payload": ...} if a plain public JSON board exists.
+    Returns {"status": "requires_browser" | "blocked", "message": ...}.
+    Note: LinkedIn's public game pages include harmless config keys such as
+    "recaptchaV3Config", so we check page titles and challenge-specific markers
+    rather than matching the bare substring "captcha".
     """
     lower = html.lower()
+    title_match = re.search(r"<title[^>]*>(.*?)</title>", html, re.S | re.I)
+    title = title_match.group(1).strip().lower() if title_match else ""
+
     if any(
+        marker in title
+        for marker in ("security verification", "captcha", "challenge")
+    ) or any(
         marker in lower
-        for marker in ("captcha", "security verification", "arkose", "challenge/verify")
+        for marker in ("security verification", "arkose", "challenge/verify", "quick verification")
     ):
         return {
             "status": "blocked",
@@ -408,15 +416,23 @@ def classify_linkedin_html(html: str) -> Dict[str, Any]:
                 "paste the board here to solve it in memory."
             ),
         }
-    # Check if the public HTML contains an embedded ld+json or obvious SPA shell
-    has_script = bool(re.search(r"<script[^>]+src=", lower))
+    if "game-launch-page__iframe" in lower:
+        return {
+            "status": "requires_browser",
+            "message": (
+                "LinkedIn serves this game inside a JavaScript-driven iframe rather than "
+                "static HTML, so plain incognito HTTP fetch cannot read today's board. "
+                "Open it in your browser and paste the board here to solve it."
+            ),
+        }
+    has_script = bool(re.search(r"<script[^>]+src=", lower)) or "__como_rehydration__" in lower
     if has_script:
         return {
             "status": "requires_browser",
             "message": (
                 "LinkedIn serves today's board dynamically via client-side JavaScript rather "
-                "than static HTML, so plain HTTP fetch cannot read it. Paste the board here "
-                "or connect a browser inspector to extract it directly."
+                "than static HTML, so plain incognito HTTP fetch cannot read it. Paste the "
+                "board here or connect a browser inspector to extract it directly."
             ),
         }
     return {
