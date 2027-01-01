@@ -353,6 +353,23 @@ class TestWebServer(unittest.TestCase):
         self.assertEqual(raw, b"hello")
         self.assertEqual(suffix, ".png")
 
+    def test_ocr_preprocess_upscales_and_flattens_rgba(self):
+        try:
+            import io
+            from PIL import Image
+        except ImportError:
+            self.skipTest("Pillow not installed")
+
+        img = Image.new("RGBA", (100, 100), (0, 0, 0, 0))
+        buf = io.BytesIO()
+        img.save(buf, format="PNG")
+        out_bytes, out_suffix = server.ocr_mod.preprocess_image_bytes(buf.getvalue(), ".png")
+        self.assertEqual(out_suffix, ".png")
+        with Image.open(io.BytesIO(out_bytes)) as result:
+            self.assertEqual(result.mode, "RGB")
+            self.assertEqual(result.size, (300, 300))
+            self.assertEqual(result.getpixel((0, 0)), (255, 255, 255))
+
     def test_unknown_game_and_traversal_rejected(self):
         st, _, _ = self._post("/api/solve/unknown", {"sample": True})
         self.assertEqual(st, 404)

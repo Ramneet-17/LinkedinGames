@@ -9,6 +9,7 @@ after processing.
 from __future__ import annotations
 
 import base64
+import io
 import json
 import re
 import shutil
@@ -276,14 +277,51 @@ def tokens_to_puzzle_text(game_id: str, tokens: List[Token]) -> Tuple[str, str]:
     )
 
 
+def preprocess_image_bytes(image_bytes: bytes, suffix: str = ".png") -> Tuple[bytes, str]:
+    """Normalize screenshots in memory for sharper OCR (uses Pillow when installed)."""
+    try:
+        from PIL import Image, ImageOps
+    except ImportError:
+        return image_bytes, suffix
+
+    try:
+        with Image.open(io.BytesIO(image_bytes)) as img:
+            img = ImageOps.exif_transpose(img)
+            if img.mode in ("RGBA", "LA") or (
+                img.mode == "P" and "transparency" in img.info
+            ):
+                rgba = img.convert("RGBA")
+                bg = Image.new("RGB", rgba.size, (255, 255, 255))
+                bg.paste(rgba, mask=rgba.split()[-1])
+                img = bg
+            elif img.mode != "RGB":
+                img = img.convert("RGB")
+
+            w, h = img.size
+            # Upscale small crops so small single digits / operator tiles OCR reliably.
+            min_side = min(w, h)
+            if 0 < min_side < 700:
+                scale = min(3.0, 900.0 / min_side)
+                resample = getattr(Image, "Resampling", Image).LANCZOS
+                img = img.resize((max(1, int(w * scale)), max(1, int(h * scale))), resample)
+
+            img = ImageOps.autocontrast(img, cutoff=0.5)
+            out = io.BytesIO()
+            img.save(out, format="PNG")
+            return out.getvalue(), ".png"
+    except Exception:
+        return image_bytes, suffix
+
+
 def ocr_screenshot(
     game_id: str,
     image_payload: str,
     ocr_runner: Callable[[bytes, str], List[Token]] = run_vision_ocr,
 ) -> Dict[str, Any]:
-    """Decode screenshot in memory, run local OCR, and return editable puzzle text."""
+    """Decode screenshot in memory, preprocess, run local OCR, and return puzzle text."""
     image_bytes, suffix = decode_data_url(image_payload)
-    tokens = ocr_runner(image_bytes, suffix)
+    proc_bytes, proc_suffix = preprocess_image_bytes(image_bytes, suffix)
+    tokens = ocr_runner(proc_bytes, proc_suffix)
     extracted_text, hint = tokens_to_puzzle_text(game_id, tokens)
     return {
         "extracted_text": extracted_text,
