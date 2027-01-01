@@ -5,10 +5,9 @@ import unittest
 from pathlib import Path
 
 from fastapi.testclient import TestClient
-from starlette.applications import Starlette
-from starlette.staticfiles import StaticFiles
 
 from backend import main as server
+from cli import create_static_app
 from scripts.build_frontend import FRONTEND, build_pages, compile_profile
 
 
@@ -43,9 +42,8 @@ class ProfileTests(unittest.TestCase):
             (root / "index.json").write_text("{}")
             (root / "history/2027-01-01.json").write_text("{}")
             build_pages(root, output)
-            app = Starlette()
-            app.mount("/", StaticFiles(directory=output, html=True))
-            client = TestClient(app)
+            client = TestClient(create_static_app(output))
+            self.assertEqual(client.post("/api/solve/queens", json={}).status_code, 405)
             html = self.check_assets(client, local=False)
             for token in ("textarea", "ws-toggle-input-btn", "fetch-all-btn", "clear-cache-btn", "/docs"):
                 self.assertNotIn(token, html)
