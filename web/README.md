@@ -5,13 +5,13 @@
 ## Start the Server
 
 ```bash
-.venv/bin/python web/server.py
+uv run --locked python web/server.py
 ```
 
 Or with auto-reload during development:
 
 ```bash
-.venv/bin/uvicorn web.server:app --reload
+uv run --locked uvicorn web.server:app --reload
 ```
 
 Open `http://127.0.0.1:8000` (interactive OpenAPI docs at `http://127.0.0.1:8000/docs`).
@@ -19,7 +19,7 @@ Open `http://127.0.0.1:8000` (interactive OpenAPI docs at `http://127.0.0.1:8000
 Custom host/port:
 
 ```bash
-.venv/bin/python web/server.py --host 127.0.0.1 --port 8080
+uv run --locked python web/server.py --host 127.0.0.1 --port 8080
 ```
 
 ## Zero-Storage & Incognito Guarantee

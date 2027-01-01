@@ -2,7 +2,7 @@
 
 ![Release](https://img.shields.io/badge/release-v1.0.0-101828)
 ![Live Site](https://img.shields.io/badge/demo-GitHub%20Pages-0b8a5b)
-![Python](https://img.shields.io/badge/python-3.9%2B-0066ff)
+![Python](https://img.shields.io/badge/python-3.11%2B-0066ff)
 
 **Live Demo:** [ramneet-17.github.io/LinkedinGames](https://ramneet-17.github.io/LinkedinGames/) — updated daily via GitHub Actions with a **1-year (365-day) history** and themed calendar picker.
 
@@ -70,7 +70,8 @@ LinkedinGames/
 ├── .github/workflows/
 │   ├── daily-pages.yml        # Daily incognito fetch → snapshots branch → Pages deploy
 │   └── prune-history.yml      # Daily cleanup keeping 365 days on snapshots branch
-├── requirements.txt
+├── pyproject.toml
+├── uv.lock
 ├── .gitignore
 └── README.md
 ```
@@ -79,31 +80,34 @@ LinkedinGames/
 
 ## Requirements
 
-- **Python 3.9+** (tested on Python 3.9.6)
+- **uv** and **Python 3.11+**. The project selects Python 3.11 through `.python-version`.
 - **Google Chrome** *(optional, required for incognito live fetching from LinkedIn)*
 
 ---
 
 ## Quick Start
 
+Install [uv](https://docs.astral.sh/uv/), then run these commands from the repository root. If you want to keep an older Python 3.9 virtual environment, rename it before syncing. uv recreates incompatible environments.
+
 ```bash
-python3 -m venv .venv
-.venv/bin/pip install -r requirements.txt
-.venv/bin/python web/run.py --profile local
+uv sync --locked
+uv run --locked python web/run.py --profile local
 ```
 
 Open `http://127.0.0.1:8000` (interactive OpenAPI docs at `http://127.0.0.1:8000/docs`).
 
+Commit `pyproject.toml` and `uv.lock` together. Use `uv lock --check` to check consistency and `uv sync --locked --no-dev` for a runtime-only installation. The Pages workflows use only the Python standard library for snapshot generation and packaging.
+
 Run with auto-reload during development:
 
 ```bash
-.venv/bin/uvicorn web.server:app --reload
+uv run --locked uvicorn web.server:app --reload
 ```
 
 Custom host/port:
 
 ```bash
-.venv/bin/python web/server.py --host 127.0.0.1 --port 8080
+uv run --locked python web/server.py --host 127.0.0.1 --port 8080
 ```
 
 ### API Overview
@@ -126,7 +130,7 @@ Run all standalone solver suites, web API tests, and DOM contract tests:
 
 ```bash
 for dir in queens zip mini-sudoku patches wend sumbreak tango web; do
-  .venv/bin/python -m unittest discover -s "$dir" -v
+  uv run --locked python -m unittest discover -s "$dir" -v
 done
 ```
 
@@ -151,9 +155,9 @@ Run one command from the repository root after installing dependencies.
 
 | Command | Result |
 | --- | --- |
-| `.venv/bin/python web/run.py --profile local` | Open http://127.0.0.1:8000 for live fetching, samples and manual solving. Choose **Sample** to load an editable example, change it and select **Solve input**. |
-| `.venv/bin/python web/run.py --profile static` | Open http://127.0.0.1:8090 to preview read-only sample solutions. |
-| `.venv/bin/python web/run.py --profile static --data-dir _snapshots --build-only` | Build Pages from an existing archive with `index.json` and `history/`. |
+| `uv run --locked python web/run.py --profile local` | Open http://127.0.0.1:8000 for live fetching, samples and manual solving. Choose **Sample** to load an editable example, change it and select **Solve input**. |
+| `uv run --locked python web/run.py --profile static` | Open http://127.0.0.1:8090 to preview read-only sample solutions. |
+| `uv run --locked python web/run.py --profile static --data-dir _snapshots --build-only` | Build Pages from an existing archive with `index.json` and `history/`. |
 
 The static profile replaces `dist/pages/` on each build. Omit `--build-only` to preview a real archive. The calendar, solution playback and answer copying work without a solver API.
 
@@ -172,11 +176,11 @@ done
 Each solver folder contains a `README.md` with its exact input format and CLI usage:
 
 ```bash
-.venv/bin/python queens/solver.py queens/sample.txt
-.venv/bin/python zip/solver.py zip/sample.json
-.venv/bin/python mini-sudoku/solver.py mini-sudoku/sample.txt
-.venv/bin/python patches/solver.py patches/sample.txt
-.venv/bin/python wend/solver.py wend/sample.txt
-.venv/bin/python sumbreak/solver.py sumbreak/sample.txt
-.venv/bin/python tango/solver.py tango/sample.json
+uv run --locked python queens/solver.py queens/sample.txt
+uv run --locked python zip/solver.py zip/sample.json
+uv run --locked python mini-sudoku/solver.py mini-sudoku/sample.txt
+uv run --locked python patches/solver.py patches/sample.txt
+uv run --locked python wend/solver.py wend/sample.txt
+uv run --locked python sumbreak/solver.py sumbreak/sample.txt
+uv run --locked python tango/solver.py tango/sample.json
 ```
