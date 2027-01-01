@@ -16,9 +16,10 @@ Custom host/port:
 python3 web/server.py --host 127.0.0.1 --port 8080
 ```
 
-## Zero-Storage Guarantee
+## Zero-Storage & Incognito Guarantee
 
-- No database, no SQLite, no saved puzzle files, no temp files, no cookies, no `localStorage`, no `sessionStorage`, and no `IndexedDB`.
+- **Zero credentials / incognito fetching:** live fetch uses a fresh cookie-free `urllib.request.build_opener()` (no `HTTPCookieProcessor`, no `Cookie`, no `Authorization`, no `li_at` session tokens, and no browser profile reuse).
+- **Zero persistence:** no database, no SQLite, no saved puzzle files, no temp files, no cookies, no `localStorage`, no `sessionStorage`, and no `IndexedDB`.
 - Every HTTP response sets `Cache-Control: no-store, no-cache, must-revalidate, max-age=0` and `Pragma: no-cache`.
 - Each solve runs in memory using the repo's solver modules (`queens/`, `zip/`, `mini-sudoku/`, `patches/`, `wend/`, `sumbreak/`), independently runs `verify_solution()`, returns JSON, and discards the puzzle immediately.
 

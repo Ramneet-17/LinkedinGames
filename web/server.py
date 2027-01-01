@@ -4,8 +4,9 @@
 Design guarantees:
 - Zero persistence: no database, no cookies, no temp files, no puzzle caching.
 - Every response sets Cache-Control: no-store.
-- Live fetch performs a plain public GET to https://www.linkedin.com/games/<slug>
-  with no credential replay, no CAPTCHA bypass, and no undocumented API probing.
+- Incognito / credential-free fetching: live fetch uses an anonymous, cookie-free
+  GET to https://www.linkedin.com/games/<slug> with no Authorization/Cookie headers,
+  no session tokens, no CAPTCHA bypass, and no undocumented API probing.
   When LinkedIn requires JavaScript rendering, login, or bot verification, the
   endpoint reports that honestly instead of substituting sample data.
 """
@@ -427,11 +428,17 @@ def classify_linkedin_html(html: str) -> Dict[str, Any]:
     }
 
 
+def _anonymous_open(req: urllib.request.Request, timeout: float = FETCH_TIMEOUT_SECONDS) -> Any:
+    """Open a request with a fresh cookie-free opener (incognito, no session state)."""
+    opener = urllib.request.build_opener()
+    return opener.open(req, timeout=timeout)
+
+
 def fetch_linkedin_puzzle(
     game_id: str,
-    opener: Callable[..., Any] = urllib.request.urlopen,
+    opener: Callable[..., Any] = _anonymous_open,
 ) -> Dict[str, Any]:
-    """Attempt a plain unauthenticated GET to the public LinkedIn game URL."""
+    """Attempt an anonymous, cookie-free GET to the public LinkedIn game URL."""
     info = GAMES[game_id]
     req = urllib.request.Request(
         info["url"],
@@ -440,6 +447,8 @@ def fetch_linkedin_puzzle(
                 "Mozilla/5.0 (compatible; LinkedinGamesSolver/1.0; +local-stateless)"
             ),
             "Accept": "text/html,application/xhtml+xml",
+            "Cache-Control": "no-store",
+            "Pragma": "no-cache",
         },
         method="GET",
     )

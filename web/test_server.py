@@ -184,6 +184,28 @@ class TestWebServer(unittest.TestCase):
         self.assertFalse(res2["ok"])
         self.assertEqual(res2["status"], "requires_browser")
 
+    def test_fetch_sends_no_credentials_or_cookies(self):
+        captured = {}
+
+        def capture_opener(req, timeout=8.0):
+            captured["headers"] = {k.lower(): v for k, v in req.header_items()}
+            return _FakeResponse('<html><script src="bundle.js"></script></html>')
+
+        server.fetch_linkedin_puzzle("queens", opener=capture_opener)
+        headers = captured["headers"]
+        for forbidden in ("cookie", "authorization", "proxy-authorization"):
+            self.assertNotIn(forbidden, headers)
+        self.assertEqual(headers.get("cache-control"), "no-store")
+        self.assertEqual(headers.get("pragma"), "no-cache")
+
+        # Confirm the default opener does not install HTTPCookieProcessor
+        import urllib.request
+
+        opener = urllib.request.build_opener()
+        self.assertFalse(
+            any(isinstance(h, urllib.request.HTTPCookieProcessor) for h in opener.handlers)
+        )
+
     def test_unknown_game_and_traversal_rejected(self):
         st, _, _ = self._post("/api/solve/unknown", {"sample": True})
         self.assertEqual(st, 404)
