@@ -26,7 +26,15 @@ python3 web/server.py --host 127.0.0.1 --port 8080
 ## Live Fetch Note
 
 - **Queens, Zip, and Mini Sudoku** fetch **live today's boards** in a throwaway incognito headless Chrome session (`--headless=new --incognito --user-data-dir=<temp>`, deleted immediately after exit) against LinkedIn's public `/games/view/<game>/desktop/?skipStartScreen=true` pages — **zero credentials, zero cookies, zero saved profile, and zero external Python packages**. Boards are parsed with Python's `html.parser` and solved + verified in memory.
-- **Patches, Wend, and Sumbreak** currently load behind LinkedIn's client-side verification (invisible reCAPTCHA v3) on the web app, which we do not bypass. Clicking **Fetch & Solve** reports that honestly, and you can use **Paste Board** or **Solve Sample** in memory.
+- **Patches, Wend, and Sumbreak** redirect to the LinkedIn Games hub in incognito guest mode rather than exposing a board. Use **Screenshot OCR** (click to upload, drag & drop, or press `⌘V` / `Ctrl+V` to paste a screenshot right inside the workspace), **Paste Board**, or **Solve Sample**.
+
+## Local Screenshot OCR (Zero Storage)
+
+`POST /api/ocr/<game>` uses macOS's built-in **Vision framework** (`web/ocr_vision.swift` via `/usr/bin/swift`) to read numbers, operators (`+2`, `x2`, `-1`), and letters **100% locally** with no cloud calls and no third-party packages. Uploaded image bytes are processed in a throwaway temporary directory and deleted immediately after OCR finishes.
+
+- Works best with a tightly cropped screenshot of the puzzle grid.
+- For **Patches**, numeric clues default to shape `A` (any) when icons aren't text — update any `S` (square), `W` (wide), or `T` (tall) clues if needed and click **Solve in Memory**.
+- For **Wend**, replace empty `.` tiles with `#` for dark blocked cells and verify the `lengths:` line before solving.
 
 ## Visual Renderers
 

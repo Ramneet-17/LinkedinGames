@@ -202,6 +202,7 @@ function setBadges({ source, verified, unique } = {}) {
     const labelMap = {
       sample: "Sample puzzle",
       custom: "Custom input (in memory)",
+      screenshot: "Screenshot OCR (in memory)",
       linkedin_live: "Live from LinkedIn",
     };
     srcEl.textContent = labelMap[source] || source;
@@ -299,9 +300,68 @@ async function openAndFetch(gameId, { force = false } = {}) {
   }
 
   const msg = data.message || "LinkedIn did not provide a parseable public board.";
-  setCardStatus(gameId, "warn", "Live fetch requires manual paste or sample.");
+  setCardStatus(gameId, "warn", "Use Screenshot (⌘V), Paste, or Sample.");
   showNotice("warn", msg);
   setBadges({});
+}
+
+function readFileAsDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ""));
+    reader.onerror = () => reject(new Error("Could not read image file."));
+    reader.readAsDataURL(file);
+  });
+}
+
+async function handleScreenshotFile(file) {
+  const gameId = state.activeGameId;
+  if (!gameId || !file) return;
+  if (!file.type || !file.type.startsWith("image/")) {
+    showNotice("error", "Please drop or paste an image file (PNG, JPG, WEBP).");
+    return;
+  }
+
+  const dropzone = document.getElementById("shot-dropzone");
+  dropzone.classList.add("busy");
+  showNotice("ok", "Running local macOS Vision OCR in memory (screenshot is not saved)…");
+  try {
+    const dataUrl = await readFileAsDataUrl(file);
+    const { status, data } = await apiJson(`/api/ocr/${gameId}`, {
+      method: "POST",
+      body: JSON.stringify({ image: dataUrl }),
+    });
+    if (status >= 400 || !data.ok) {
+      showNotice("error", data.error || "Screenshot OCR failed.");
+      return;
+    }
+    document.getElementById("ws-input").value = data.extracted_text || "";
+    if (data.auto_solved && data.result) {
+      state.solutions[gameId] = {
+        source: "screenshot",
+        result: data.result,
+        inputText: data.extracted_text || "",
+      };
+      setCardStatus(
+        gameId,
+        "ok",
+        `Screenshot solved in ${data.result.elapsed_ms} ms · Click card to view`
+      );
+      showNotice("ok", data.hint || "Screenshot parsed and solved in memory.");
+      renderSolution("screenshot", data.result);
+    } else {
+      const detail = data.solve_error ? ` (${data.solve_error})` : "";
+      showNotice(
+        "warn",
+        `${data.hint || "Review extracted text and click Solve in Memory."}${detail}`
+      );
+      setCardStatus(gameId, "", "OCR text ready — review & click Solve.");
+    }
+  } catch (err) {
+    showNotice("error", err.message || "Could not process screenshot.");
+  } finally {
+    dropzone.classList.remove("busy");
+  }
 }
 
 async function openAndSolveSample(gameId) {
@@ -818,6 +878,48 @@ async function init() {
     showNotice(null, "");
   });
   document.getElementById("ws-solve-btn").addEventListener("click", solveCurrentInput);
+
+  const dropzone = document.getElementById("shot-dropzone");
+  const fileInput = document.getElementById("shot-file-input");
+  dropzone.addEventListener("click", () => fileInput.click());
+  dropzone.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      fileInput.click();
+    }
+  });
+  fileInput.addEventListener("change", () => {
+    if (fileInput.files && fileInput.files[0]) {
+      handleScreenshotFile(fileInput.files[0]);
+      fileInput.value = "";
+    }
+  });
+  ["dragenter", "dragover"].forEach((evt) => {
+    dropzone.addEventListener(evt, (e) => {
+      e.preventDefault();
+      dropzone.classList.add("dragover");
+    });
+  });
+  ["dragleave", "drop"].forEach((evt) => {
+    dropzone.addEventListener(evt, (e) => {
+      e.preventDefault();
+      dropzone.classList.remove("dragover");
+    });
+  });
+  dropzone.addEventListener("drop", (e) => {
+    const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+    if (file) handleScreenshotFile(file);
+  });
+  document.addEventListener("paste", (e) => {
+    if (!state.activeGameId || !e.clipboardData) return;
+    const items = Array.from(e.clipboardData.items || []);
+    const imgItem = items.find((item) => item.type && item.type.startsWith("image/"));
+    if (imgItem) {
+      e.preventDefault();
+      const file = imgItem.getAsFile();
+      if (file) handleScreenshotFile(file);
+    }
+  });
 }
 
 init();

@@ -290,6 +290,69 @@ class TestWebServer(unittest.TestCase):
         self.assertFalse(res["ok"])
         self.assertEqual(res["status"], "requires_browser")
 
+    def test_ocr_tokens_to_sumbreak_and_auto_solve(self):
+        # 2x2 grid: 2 2 / 4 x2
+        tokens = [
+            {"text": "2", "x": 0.25, "y": 0.25, "w": 0.1, "h": 0.1, "confidence": 0.99},
+            {"text": "2", "x": 0.75, "y": 0.25, "w": 0.1, "h": 0.1, "confidence": 0.99},
+            {"text": "4", "x": 0.25, "y": 0.75, "w": 0.1, "h": 0.1, "confidence": 0.99},
+            {"text": "×2", "x": 0.75, "y": 0.75, "w": 0.1, "h": 0.1, "confidence": 0.99},
+        ]
+        text, _ = server.ocr_mod.tokens_to_puzzle_text("sumbreak", tokens)
+        self.assertEqual(text, "2 2\n4 x2")
+
+        # Also test /api/ocr/sumbreak endpoint with mock OCR handler
+        def fake_ocr(game_id: str, _image: str):
+            return {
+                "extracted_text": text,
+                "token_count": 4,
+                "hint": "Review detected tiles.",
+            }
+
+        handler_cls = server.make_handler(ocr_handler=fake_ocr)
+        status, headers, body = _dispatch(
+            handler_cls,
+            "POST",
+            "/api/ocr/sumbreak",
+            {"image": "data:image/png;base64,iVBORw0KGgo="},
+        )
+        self.assertEqual(status, 200)
+        self.assertIn("no-store", headers.get("Cache-Control", ""))
+        data = json.loads(body)
+        self.assertTrue(data["ok"])
+        self.assertTrue(data["auto_solved"])
+        self.assertEqual(data["result"]["final_value"], 16)
+        self.assertTrue(data["result"]["verified"])
+
+    def test_ocr_tokens_to_patches_and_wend(self):
+        patch_tokens = [
+            {"text": "4", "x": 0.2, "y": 0.2, "w": 0.08, "h": 0.08, "confidence": 0.99},
+            {"text": "2W", "x": 0.8, "y": 0.2, "w": 0.08, "h": 0.08, "confidence": 0.99},
+            {"text": "6", "x": 0.5, "y": 0.8, "w": 0.08, "h": 0.08, "confidence": 0.99},
+        ]
+        p_text, _ = server.ocr_mod.tokens_to_puzzle_text("patches", patch_tokens)
+        self.assertEqual(p_text, "4A . 2W\n. 6A .")
+
+        wend_tokens = [
+            {"text": "CAT", "x": 0.5, "y": 0.2, "w": 0.6, "h": 0.1, "confidence": 0.99},
+            {"text": "D", "x": 0.3, "y": 0.5, "w": 0.2, "h": 0.1, "confidence": 0.99},
+            {"text": "O", "x": 0.5, "y": 0.5, "w": 0.2, "h": 0.1, "confidence": 0.99},
+            {"text": "G", "x": 0.7, "y": 0.5, "w": 0.2, "h": 0.1, "confidence": 0.99},
+            {"text": "3", "x": 0.4, "y": 0.85, "w": 0.06, "h": 0.06, "confidence": 0.99},
+            {"text": "3", "x": 0.6, "y": 0.85, "w": 0.06, "h": 0.06, "confidence": 0.99},
+        ]
+        w_text, _ = server.ocr_mod.tokens_to_puzzle_text("wend", wend_tokens)
+        self.assertEqual(w_text, "C A T\nD O G\n\nlengths: 3 3")
+
+    def test_ocr_decode_validation(self):
+        with self.assertRaises(ValueError):
+            server.ocr_mod.decode_data_url("")
+        with self.assertRaises(ValueError):
+            server.ocr_mod.decode_data_url("data:text/plain;base64,aGVsbG8=")
+        raw, suffix = server.ocr_mod.decode_data_url("data:image/png;base64,aGVsbG8=")
+        self.assertEqual(raw, b"hello")
+        self.assertEqual(suffix, ".png")
+
     def test_unknown_game_and_traversal_rejected(self):
         st, _, _ = self._post("/api/solve/unknown", {"sample": True})
         self.assertEqual(st, 404)

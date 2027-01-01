@@ -435,6 +435,39 @@ body {
   gap: 6px;
 }
 
+.dropzone {
+  border: 1.5px dashed #9fb3c8;
+  border-radius: 10px;
+  padding: 12px 14px;
+  background: var(--surface-muted);
+  cursor: pointer;
+  transition: border-color 0.12s ease, background 0.12s ease;
+}
+
+.dropzone:hover,
+.dropzone.dragover {
+  border-color: var(--primary);
+  background: #edf5fd;
+}
+
+.dropzone.busy {
+  opacity: 0.7;
+  cursor: wait;
+}
+
+.dropzone-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 12.5px;
+  color: var(--ink-soft);
+}
+
+.dropzone-text strong {
+  color: var(--ink);
+  font-size: 13px;
+}
+
 .input-hint {
   margin: 0;
   font-size: 12.5px;

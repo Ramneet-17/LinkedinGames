@@ -79,6 +79,13 @@
               <button id="ws-clear-btn" class="btn btn-sm btn-ghost" type="button">Clear</button>
             </div>
           </div>
+          <div id="shot-dropzone" class="dropzone" tabindex="0" role="button" aria-label="Upload, drag and drop, or paste a screenshot">
+            <input id="shot-file-input" type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden>
+            <div class="dropzone-text">
+              <strong>Screenshot OCR (local, zero storage)</strong>
+              <span>Click to upload, drag &amp; drop, or press ⌘V / Ctrl+V to paste</span>
+            </div>
+          </div>
           <p id="ws-hint" class="input-hint"></p>
           <textarea id="ws-input" spellcheck="false" placeholder="Paste puzzle input here..."></textarea>
           <div class="input-submit-row">

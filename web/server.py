@@ -34,7 +34,12 @@ from urllib.parse import urlparse
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 WEB_DIR = Path(__file__).resolve().parent
+if str(WEB_DIR) not in sys.path:
+    sys.path.insert(0, str(WEB_DIR))
+import ocr as ocr_mod  # noqa: E402
+
 MAX_BODY_BYTES = 512 * 1024
+MAX_OCR_BODY_BYTES = 12 * 1024 * 1024
 FETCH_TIMEOUT_SECONDS = 8.0
 CHROME_TIMEOUT_SECONDS = 30.0
 CHROME_CANDIDATES = (
@@ -833,18 +838,19 @@ def fetch_linkedin_puzzle(
         "game": game_id,
         "url": info["url"],
         "message": (
-            f"{info['name']} loads behind LinkedIn's client-side JS/verification runtime, "
-            "which cannot be fetched automatically in incognito mode without bypassing checks. "
-            "Paste today's board here or click Solve Sample. "
-            f"({verdict['status']})"
+            f"{info['name']} does not expose its board in incognito guest mode (clicking "
+            "Start game redirects to the LinkedIn Games hub). Drop or paste a screenshot "
+            "(⌘V / Ctrl+V) inside the workspace to read it locally with Vision OCR, or "
+            "click Solve Sample."
         ),
     }
 
 
 def make_handler(
     fetcher: Callable[[str], Dict[str, Any]] = fetch_linkedin_puzzle,
+    ocr_handler: Callable[[str, str], Dict[str, Any]] = ocr_mod.ocr_screenshot,
 ) -> type:
-    """Create an HTTP request handler class bound to `fetcher`."""
+    """Create an HTTP request handler class bound to `fetcher` and `ocr_handler`."""
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, format: str, *args: Any) -> None:
@@ -867,13 +873,13 @@ def make_handler(
             self.end_headers()
             self.wfile.write(raw)
 
-        def _read_json_body(self) -> Dict[str, Any]:
+        def _read_json_body(self, max_bytes: int = MAX_BODY_BYTES) -> Dict[str, Any]:
             length_str = self.headers.get("Content-Length", "0")
             try:
                 length = int(length_str)
             except ValueError as exc:
                 raise ValueError("Invalid Content-Length header.") from exc
-            if length < 0 or length > MAX_BODY_BYTES:
+            if length < 0 or length > max_bytes:
                 raise ValueError("Request body is too large.")
             if length == 0:
                 return {}
@@ -971,6 +977,43 @@ def make_handler(
                     return
                 outcome = fetcher(game_id)
                 self._send_json(outcome, status=200)
+                return
+
+            if path.startswith("/api/ocr/"):
+                game_id = path[len("/api/ocr/") :]
+                if game_id not in GAMES:
+                    self._send_json({"ok": False, "error": "Unknown game."}, status=404)
+                    return
+                try:
+                    body = self._read_json_body(max_bytes=MAX_OCR_BODY_BYTES)
+                    image_payload = body.get("image", "")
+                    ocr_out = ocr_handler(game_id, image_payload)
+                    extracted_text = ocr_out["extracted_text"]
+                    result = None
+                    auto_solved = False
+                    solve_error = None
+                    try:
+                        result = solve_game(game_id, extracted_text)
+                        auto_solved = True
+                    except ValueError as exc:
+                        solve_error = str(exc)
+                    self._send_json(
+                        {
+                            "ok": True,
+                            "source": "screenshot",
+                            "extracted_text": extracted_text,
+                            "token_count": ocr_out.get("token_count", 0),
+                            "hint": ocr_out.get("hint", ""),
+                            "auto_solved": auto_solved,
+                            "result": result,
+                            "solve_error": solve_error,
+                        },
+                        status=200,
+                    )
+                except (ValueError, json.JSONDecodeError) as exc:
+                    self._send_json({"ok": False, "error": str(exc)}, status=400)
+                except (FileNotFoundError, RuntimeError, subprocess.TimeoutExpired) as exc:
+                    self._send_json({"ok": False, "error": str(exc)}, status=500)
                 return
 
             self._send_json({"ok": False, "error": "Not found"}, status=404)
