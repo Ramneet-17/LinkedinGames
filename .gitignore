@@ -1,13 +1,75 @@
-# Python
+# Python bytecode & build artifacts
 __pycache__/
 *.py[cod]
 *$py.class
 *.so
+*.egg-info/
+dist/
+build/
+.eggs/
+
+# Virtual environments
 .venv/
 venv/
-.pytest_cache/
+env/
+ENV/
 
-# OS / Editor
+# Testing, typing & lint caches
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+.tox/
+
+# Environment variables & secrets (never commit credentials)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+cookies.txt
+*.cookies
+auth.json
+credentials.json
+
+# Runtime logs & temporary files
+*.log
+*.tmp
+*.swp
+*.swo
+*~
+tmp/
+temp/
+scratch/
+
+# Screenshots & local OCR test dumps
+*.png
+*.jpg
+*.jpeg
+*.webp
+*.gif
+!docs/**/*.png
+!docs/**/*.jpg
+
+# Browser / headless debug artifacts
+chrome-profile*/
+user-data-dir*/
+DevToolsActivePort
+
+# Node tooling (if used locally)
+node_modules/
+npm-debug.log*
+
+# OS & editor metadata
 .DS_Store
+.AppleDouble
+.LSOverride
+._*
+Thumbs.db
+Desktop.ini
 .vscode/
 .idea/
+*.sublime-workspace
+*.sublime-project
