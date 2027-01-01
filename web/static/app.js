@@ -3,6 +3,7 @@
  * Board renderers live under ./renderers/*.js and share ./shared.js.
  */
 
+import { createHistoryCalendar } from "./calendar.js";
 import {
   GAME_ICONS,
   MOON_SVG,
@@ -743,21 +744,12 @@ function applyStaticModeChrome() {
   const footerMode = document.getElementById("footer-mode-label");
   if (footerMode) footerMode.textContent = "Static daily snapshot (GitHub Pages)";
 
-  const histSelect = document.getElementById("history-select");
-  if (histSelect && state.snapshotDates.length > 0) {
-    histSelect.innerHTML = "";
-    state.snapshotDates.forEach((d, idx) => {
-      histSelect.appendChild(
-        el("option", {
-          value: d,
-          text: idx === 0 ? `${d} (Latest)` : d,
-          selected: d === state.snapshotDate,
-        })
-      );
-    });
-    histSelect.classList.remove("hidden");
+  if (historyCalendar) {
+    historyCalendar.update(state.snapshotDates, state.snapshotDate);
   }
 }
+
+let historyCalendar = null;
 
 async function loadSnapshotForDate(dateStr, { openFirst = false } = {}) {
   const prevGameId = state.activeGameId;
@@ -841,6 +833,17 @@ async function init() {
     loadedBackend = false;
   }
 
+  const pickerMount = document.getElementById("history-picker");
+  if (pickerMount) {
+    historyCalendar = createHistoryCalendar(pickerMount, {
+      onSelect: (iso) => {
+        loadSnapshotForDate(iso).catch(() => {
+          showNotice("error", `Could not load snapshot for ${iso}.`);
+        });
+      },
+    });
+  }
+
   if (!loadedBackend) {
     state.staticMode = true;
     try {
@@ -867,17 +870,6 @@ async function init() {
   updateProgress();
   renderGamesGrid();
   renderStageTabs();
-
-  const histSelect = document.getElementById("history-select");
-  if (histSelect) {
-    histSelect.addEventListener("change", () => {
-      if (histSelect.value) {
-        loadSnapshotForDate(histSelect.value).catch(() => {
-          showNotice("error", `Could not load snapshot for ${histSelect.value}.`);
-        });
-      }
-    });
-  }
 
   document.getElementById("theme-toggle").addEventListener("click", () => {
     applyTheme(state.theme === "dark" ? "light" : "dark");

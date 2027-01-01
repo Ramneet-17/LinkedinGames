@@ -123,14 +123,14 @@ for dir in queens zip mini-sudoku patches wend sumbreak tango web; do
 done
 ```
 
-## GitHub Actions & Static Pages (7-Day History)
+## GitHub Actions & Static Pages (1-Year History)
 
 Two GitHub Actions keep the static site compact and up to date:
 
-1. **Daily fetch & publish (`.github/workflows/daily-pages.yml`):** Runs `web/build_snapshot.py` in headless incognito Chrome, writes a minified daily file at `web/static/data/history/YYYY-MM-DD.json`, refreshes `web/static/data/index.json` (shared game metadata stored once), commits the compact data back to the repo, and deploys `web/static/` to **GitHub Pages**.
-2. **Weekly retention cleanup (`.github/workflows/prune-history.yml`):** Runs `web/prune_history.py --days 7` daily after the fetch, deletes any snapshot older than 7 days, updates `index.json`, commits the cleanup, and redeploys GitHub Pages.
+1. **Daily fetch & publish (`.github/workflows/daily-pages.yml`):** Runs `web/build_snapshot.py` in headless incognito Chrome, writes a minified daily file at `history/YYYY-MM-DD.json` on the dedicated `snapshots` branch, refreshes `index.json` (shared game metadata stored once), and deploys `web/static/` + snapshot data to **GitHub Pages**.
+2. **Retention cleanup (`.github/workflows/prune-history.yml`):** Runs `web/prune_history.py --days 365` daily after the fetch, deletes any snapshot older than 1 year (365 days), updates `index.json`, and redeploys GitHub Pages.
 
-When opened without the FastAPI backend (such as on GitHub Pages), `web/static/app.js` automatically switches to **Static Snapshot mode**, rendering all solved boards and step-by-step logical flows with a **date selector** for browsing the last 7 days while hiding server-only controls (`Clear cache`, `Re-fetch`, `Input & OCR`).
+When opened without the FastAPI backend (such as on GitHub Pages), `web/static/app.js` automatically switches to **Static Snapshot mode**, rendering all solved boards and step-by-step logical flows with a themed **calendar date picker** (`web/static/calendar.js`) for browsing archived dates while hiding server-only controls (`Clear cache`, `Re-fetch`, `Input & OCR`).
 
 > **Note:** GitHub Pages is free on **public** repositories (private-repo Pages requires GitHub Pro, Team, or Student Developer Pack). Also, LinkedIn occasionally challenges automated requests from datacenter/CI IPs — any blocked game is recorded honestly as unavailable instead of failing the workflow.
 

@@ -123,6 +123,10 @@ def create_app(
     async def shared_asset() -> Any:
         return _serve_asset("shared.js", "application/javascript; charset=utf-8")
 
+    @fastapi_app.get("/calendar.js", include_in_schema=False)
+    async def calendar_asset() -> Any:
+        return _serve_asset("calendar.js", "application/javascript; charset=utf-8")
+
     @fastapi_app.get("/renderers/{module_name}.js", include_in_schema=False)
     async def renderer_asset(module_name: str) -> Any:
         return _serve_asset(

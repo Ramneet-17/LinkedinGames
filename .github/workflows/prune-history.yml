@@ -1,4 +1,4 @@
-name: Prune Old Puzzle History (Keep 7 Days)
+name: Prune Old Puzzle History (Keep 1 Year)
 
 on:
   schedule:
@@ -36,8 +36,8 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Delete snapshots older than 7 days and refresh index
-        run: python web/prune_history.py --data-dir _snapshots --days 7
+      - name: Delete snapshots older than 365 days and refresh index
+        run: python web/prune_history.py --data-dir _snapshots --days 365
 
       - name: Commit pruned history to snapshots branch if changed
         id: commit_check
@@ -47,7 +47,7 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
           if ! git diff --cached --quiet; then
-            git commit -m "chore(history): prune snapshots older than 7 days"
+            git commit -m "chore(history): prune snapshots older than 365 days"
             git push origin HEAD:snapshots
             echo "changed=true" >> "$GITHUB_OUTPUT"
           else
