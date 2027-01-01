@@ -1,9 +1,10 @@
-import io
 import json
 import unittest
 import urllib.error
+import urllib.request
 from pathlib import Path
-from typing import Dict, Optional, Tuple
+
+from fastapi.testclient import TestClient
 
 import server
 
@@ -23,52 +24,6 @@ class _FakeResponse:
         return False
 
 
-class _MockSocket:
-    def __init__(self, raw_request: bytes):
-        self._in = io.BytesIO(raw_request)
-        self._out = io.BytesIO()
-
-    def makefile(self, mode: str, *_args, **_kwargs):
-        if "r" in mode:
-            return self._in
-        return self._out
-
-    def sendall(self, data: bytes) -> None:
-        self._out.write(data)
-
-    def get_response(self) -> Tuple[int, Dict[str, str], str]:
-        raw = self._out.getvalue().decode("utf-8")
-        head, body = raw.split("\r\n\r\n", 1)
-        lines = head.split("\r\n")
-        status = int(lines[0].split(" ", 2)[1])
-        headers: Dict[str, str] = {}
-        for line in lines[1:]:
-            k, v = line.split(":", 1)
-            headers[k.strip()] = v.strip()
-        return status, headers, body
-
-
-def _dispatch(
-    handler_cls: type,
-    method: str,
-    path: str,
-    body_obj: Optional[dict] = None,
-) -> Tuple[int, Dict[str, str], str]:
-    body_bytes = b""
-    headers = ["Host: 127.0.0.1"]
-    if body_obj is not None:
-        body_bytes = json.dumps(body_obj).encode("utf-8")
-        headers.append("Content-Type: application/json")
-        headers.append(f"Content-Length: {len(body_bytes)}")
-    raw_req = (
-        f"{method} {path} HTTP/1.1\r\n" + "\r\n".join(headers) + "\r\n\r\n"
-    ).encode("utf-8") + body_bytes
-    sock = _MockSocket(raw_req)
-    # BaseHTTPRequestHandler processes a single request inside __init__
-    handler_cls(sock, ("127.0.0.1", 50000), None)
-    return sock.get_response()
-
-
 class TestWebServer(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -81,20 +36,23 @@ class TestWebServer(unittest.TestCase):
                 "message": "Fake: LinkedIn requires JS/browser.",
             }
 
-        cls.handler_cls = server.make_handler(fake_fetcher)
+        cls.client = TestClient(server.create_app(fetcher=fake_fetcher))
 
-    def _get(self, path: str):
-        return _dispatch(self.handler_cls, "GET", path)
+    def test_health_and_openapi_docs(self):
+        res = self.client.get("/api/health")
+        self.assertEqual(res.status_code, 200)
+        self.assertIn("no-store", res.headers.get("cache-control", ""))
+        self.assertEqual(res.json(), {"ok": True, "storage": "none", "games": 6})
 
-    def _post(self, path: str, payload: dict):
-        status, headers, body = _dispatch(self.handler_cls, "POST", path, payload)
-        return status, headers, json.loads(body)
+        docs = self.client.get("/openapi.json")
+        self.assertEqual(docs.status_code, 200)
+        self.assertIn("/api/solve/{game_id}", docs.json()["paths"])
 
     def test_games_list_and_no_store_headers(self):
-        status, headers, body = self._get("/api/games")
-        self.assertEqual(status, 200)
-        self.assertIn("no-store", headers.get("Cache-Control", ""))
-        data = json.loads(body)
+        res = self.client.get("/api/games")
+        self.assertEqual(res.status_code, 200)
+        self.assertIn("no-store", res.headers.get("cache-control", ""))
+        data = res.json()
         self.assertTrue(data["ok"])
         self.assertEqual(data["storage"], "none")
         ids = [g["id"] for g in data["games"]]
@@ -102,10 +60,10 @@ class TestWebServer(unittest.TestCase):
 
     def test_static_assets_served_no_store(self):
         for route in ("/", "/styles.css", "/app.js"):
-            status, headers, body = self._get(route)
-            self.assertEqual(status, 200)
-            self.assertIn("no-store", headers.get("Cache-Control", ""))
-            self.assertTrue(len(body) > 50)
+            res = self.client.get(route)
+            self.assertEqual(res.status_code, 200)
+            self.assertIn("no-store", res.headers.get("cache-control", ""))
+            self.assertTrue(len(res.text) > 50)
 
     def test_no_storage_apis_in_frontend(self):
         js = (Path(__file__).resolve().parent / "app.js").read_text(encoding="utf-8")
@@ -120,42 +78,42 @@ class TestWebServer(unittest.TestCase):
 
     def test_solve_all_six_samples_verified(self):
         for gid in server.GAME_ORDER:
-            status, headers, data = self._post(f"/api/solve/{gid}", {"sample": True})
-            self.assertEqual(status, 200, f"Failed for {gid}: {data}")
-            self.assertIn("no-store", headers.get("Cache-Control", ""))
+            res = self.client.post(f"/api/solve/{gid}", json={"sample": True})
+            self.assertEqual(res.status_code, 200, f"Failed for {gid}: {res.text}")
+            self.assertIn("no-store", res.headers.get("cache-control", ""))
+            data = res.json()
             self.assertTrue(data["ok"])
             self.assertEqual(data["source"], "sample")
             self.assertTrue(data["result"]["verified"], f"Unverified solution for {gid}")
 
     def test_solve_custom_input_and_invalid_input(self):
-        status, _, data = self._post(
-            "/api/solve/queens", {"input": "AAABB\nACBBB\nCCDBB\nCDDEE\nDDDEE"}
+        res = self.client.post(
+            "/api/solve/queens", json={"input": "AAABB\nACBBB\nCCDBB\nCDDEE\nDDDEE"}
         )
-        self.assertEqual(status, 200)
-        self.assertEqual(data["source"], "custom")
-        self.assertTrue(data["result"]["verified"])
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.json()["source"], "custom")
+        self.assertTrue(res.json()["result"]["verified"])
 
-        bad_status, _, bad_data = self._post("/api/solve/queens", {"input": "AA\nBBB"})
-        self.assertEqual(bad_status, 400)
-        self.assertFalse(bad_data["ok"])
+        bad = self.client.post("/api/solve/queens", json={"input": "AA\nBBB"})
+        self.assertEqual(bad.status_code, 400)
+        self.assertFalse(bad.json()["ok"])
 
-        empty_status, _, empty_data = self._post("/api/solve/zip", {"input": "   "})
-        self.assertEqual(empty_status, 400)
-        self.assertFalse(empty_data["ok"])
+        empty = self.client.post("/api/solve/zip", json={"input": "   "})
+        self.assertEqual(empty.status_code, 400)
+        self.assertFalse(empty.json()["ok"])
 
     def test_sample_endpoint_returns_text(self):
-        status, headers, body = self._get("/api/sample/queens")
-        self.assertEqual(status, 200)
-        self.assertIn("no-store", headers.get("Cache-Control", ""))
-        data = json.loads(body)
-        self.assertTrue(data["ok"])
-        self.assertIn("B", data["input"])
+        res = self.client.get("/api/sample/queens")
+        self.assertEqual(res.status_code, 200)
+        self.assertIn("no-store", res.headers.get("cache-control", ""))
+        self.assertTrue(res.json()["ok"])
+        self.assertIn("B", res.json()["input"])
 
     def test_fetch_and_solve_honest_fallback(self):
-        status, _, data = self._post("/api/fetch-and-solve/queens", {})
-        self.assertEqual(status, 200)
-        self.assertFalse(data["ok"])
-        self.assertEqual(data["status"], "requires_browser")
+        res = self.client.post("/api/fetch-and-solve/queens", json={})
+        self.assertEqual(res.status_code, 200)
+        self.assertFalse(res.json()["ok"])
+        self.assertEqual(res.json()["status"], "requires_browser")
 
     def test_fetch_classifier_handles_authwall_and_captcha(self):
         res_auth = server.classify_linkedin_html("<html>Please Sign in to LinkedIn</html>")
@@ -185,7 +143,6 @@ class TestWebServer(unittest.TestCase):
                 "https://www.linkedin.com/games/tango", 403, "Forbidden", {}, None
             )
 
-        # Validate generic HTTP error handling helper via patched GAMES entry
         server.GAMES["_tmp_http"] = {
             "id": "_tmp_http",
             "name": "Tmp",
@@ -226,9 +183,6 @@ class TestWebServer(unittest.TestCase):
             self.assertNotIn(forbidden, headers)
         self.assertEqual(headers.get("cache-control"), "no-store")
         self.assertEqual(headers.get("pragma"), "no-cache")
-
-        # Confirm the default opener does not install HTTPCookieProcessor
-        import urllib.request
 
         opener = urllib.request.build_opener()
         self.assertFalse(
@@ -359,7 +313,6 @@ class TestWebServer(unittest.TestCase):
         self.assertEqual(res["status"], "requires_browser")
 
     def test_ocr_tokens_to_sumbreak_and_auto_solve(self):
-        # 2x2 grid: 2 2 / 4 x2
         tokens = [
             {"text": "2", "x": 0.25, "y": 0.25, "w": 0.1, "h": 0.1, "confidence": 0.99},
             {"text": "2", "x": 0.75, "y": 0.25, "w": 0.1, "h": 0.1, "confidence": 0.99},
@@ -369,24 +322,16 @@ class TestWebServer(unittest.TestCase):
         text, _ = server.ocr_mod.tokens_to_puzzle_text("sumbreak", tokens)
         self.assertEqual(text, "2 2\n4 x2")
 
-        # Also test /api/ocr/sumbreak endpoint with mock OCR handler
-        def fake_ocr(game_id: str, _image: str):
-            return {
-                "extracted_text": text,
-                "token_count": 4,
-                "hint": "Review detected tiles.",
-            }
+        def fake_ocr(_game_id: str, _image: str):
+            return {"extracted_text": text, "token_count": 4, "hint": "Review detected tiles."}
 
-        handler_cls = server.make_handler(ocr_handler=fake_ocr)
-        status, headers, body = _dispatch(
-            handler_cls,
-            "POST",
-            "/api/ocr/sumbreak",
-            {"image": "data:image/png;base64,iVBORw0KGgo="},
+        ocr_client = TestClient(server.create_app(ocr_handler=fake_ocr))
+        res = ocr_client.post(
+            "/api/ocr/sumbreak", json={"image": "data:image/png;base64,iVBORw0KGgo="}
         )
-        self.assertEqual(status, 200)
-        self.assertIn("no-store", headers.get("Cache-Control", ""))
-        data = json.loads(body)
+        self.assertEqual(res.status_code, 200)
+        self.assertIn("no-store", res.headers.get("cache-control", ""))
+        data = res.json()
         self.assertTrue(data["ok"])
         self.assertTrue(data["auto_solved"])
         self.assertEqual(data["result"]["final_value"], 16)
@@ -439,10 +384,8 @@ class TestWebServer(unittest.TestCase):
             self.assertEqual(result.getpixel((0, 0)), (255, 255, 255))
 
     def test_unknown_game_and_traversal_rejected(self):
-        st, _, _ = self._post("/api/solve/unknown", {"sample": True})
-        self.assertEqual(st, 404)
-        st2, _, _ = self._get("/../queens/solver.py")
-        self.assertEqual(st2, 404)
+        self.assertEqual(self.client.post("/api/solve/unknown", json={"sample": True}).status_code, 404)
+        self.assertEqual(self.client.get("/../queens/solver.py").status_code, 404)
 
 
 if __name__ == "__main__":

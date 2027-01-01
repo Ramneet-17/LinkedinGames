@@ -1,19 +1,25 @@
-# LinkedIn Games Solver Web UI
+# Puzzle Desk — LinkedIn Games Solver Web UI
 
-Zero-dependency, **stateless** local web dashboard for all 6 implemented solvers: **Queens**, **Zip**, **Mini Sudoku**, **Patches**, **Wend**, and **Sumbreak**.
+**FastAPI + Uvicorn**, **stateless** local web dashboard for all 6 implemented solvers: **Queens**, **Zip**, **Mini Sudoku**, **Patches**, **Wend**, and **Sumbreak**.
 
 ## Start the Server
 
 ```bash
-python3 web/server.py
+.venv/bin/python web/server.py
 ```
 
-Open `http://127.0.0.1:8000` in your browser.
+Or with auto-reload during development:
+
+```bash
+.venv/bin/uvicorn web.server:app --reload
+```
+
+Open `http://127.0.0.1:8000` (interactive OpenAPI docs at `http://127.0.0.1:8000/docs`).
 
 Custom host/port:
 
 ```bash
-python3 web/server.py --host 127.0.0.1 --port 8080
+.venv/bin/python web/server.py --host 127.0.0.1 --port 8080
 ```
 
 ## Zero-Storage & Incognito Guarantee

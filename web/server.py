@@ -17,7 +17,6 @@ import argparse
 import base64
 import importlib.util
 import json
-import mimetypes
 import os
 import re
 import shutil
@@ -31,11 +30,14 @@ import time
 import urllib.error
 import urllib.request
 from html.parser import HTMLParser
-from http import HTTPStatus
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
-from urllib.parse import urlparse
+
+import uvicorn
+from fastapi import FastAPI, Request
+from fastapi.responses import FileResponse, JSONResponse
+from pydantic import BaseModel
+from starlette.concurrency import run_in_threadpool
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 WEB_DIR = Path(__file__).resolve().parent
@@ -1246,199 +1248,164 @@ def fetch_linkedin_puzzle(
     }
 
 
-def make_handler(
+class SolveRequest(BaseModel):
+    input: str = ""
+    sample: bool = False
+    words: Optional[List[str]] = None
+
+
+class OcrRequest(BaseModel):
+    image: str = ""
+
+
+def create_app(
     fetcher: Callable[[str], Dict[str, Any]] = fetch_linkedin_puzzle,
     ocr_handler: Callable[[str, str], Dict[str, Any]] = ocr_mod.ocr_screenshot,
-) -> type:
-    """Create an HTTP request handler class bound to `fetcher` and `ocr_handler`."""
+) -> FastAPI:
+    """Create the stateless FastAPI application bound to `fetcher` and `ocr_handler`."""
+    fastapi_app = FastAPI(
+        title="LinkedIn Games Solver API",
+        description=(
+            "Stateless, zero-storage API for solving Queens, Zip, Mini Sudoku, "
+            "Patches, Wend, and Sumbreak using incognito guest fetches or local OCR."
+        ),
+        version="2.0.0",
+    )
 
-    class Handler(BaseHTTPRequestHandler):
-        def log_message(self, format: str, *args: Any) -> None:
-            # Keep server quiet and do not persist request payloads anywhere.
-            pass
+    @fastapi_app.middleware("http")
+    async def no_store_headers(request: Request, call_next: Callable[..., Any]) -> Any:
+        response = await call_next(request)
+        response.headers["Cache-Control"] = (
+            "no-store, no-cache, must-revalidate, max-age=0"
+        )
+        response.headers["Pragma"] = "no-cache"
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        return response
 
-        def _send_headers_common(self) -> None:
-            self.send_header(
-                "Cache-Control", "no-store, no-cache, must-revalidate, max-age=0"
-            )
-            self.send_header("Pragma", "no-cache")
-            self.send_header("X-Content-Type-Options", "nosniff")
+    def _serve_asset(filename: str, media_type: str) -> Any:
+        file_path = (WEB_DIR / filename).resolve()
+        if file_path.parent != WEB_DIR.resolve() or not file_path.is_file():
+            return JSONResponse({"ok": False, "error": "Not found"}, status_code=404)
+        return FileResponse(file_path, media_type=media_type)
 
-        def _send_json(self, payload: Dict[str, Any], status: int = 200) -> None:
-            raw = json.dumps(payload).encode("utf-8")
-            self.send_response(status)
-            self.send_header("Content-Type", "application/json; charset=utf-8")
-            self.send_header("Content-Length", str(len(raw)))
-            self._send_headers_common()
-            self.end_headers()
-            self.wfile.write(raw)
+    @fastapi_app.get("/", include_in_schema=False)
+    @fastapi_app.get("/index.html", include_in_schema=False)
+    async def index_page() -> Any:
+        return _serve_asset("index.html", "text/html; charset=utf-8")
 
-        def _read_json_body(self, max_bytes: int = MAX_BODY_BYTES) -> Dict[str, Any]:
-            length_str = self.headers.get("Content-Length", "0")
-            try:
-                length = int(length_str)
-            except ValueError as exc:
-                raise ValueError("Invalid Content-Length header.") from exc
-            if length < 0 or length > max_bytes:
+    @fastapi_app.get("/styles.css", include_in_schema=False)
+    async def styles_asset() -> Any:
+        return _serve_asset("styles.css", "text/css; charset=utf-8")
+
+    @fastapi_app.get("/app.js", include_in_schema=False)
+    async def script_asset() -> Any:
+        return _serve_asset("app.js", "application/javascript; charset=utf-8")
+
+    @fastapi_app.get("/api/health")
+    async def health_check() -> Dict[str, Any]:
+        return {"ok": True, "storage": "none", "games": len(GAME_ORDER)}
+
+    @fastapi_app.get("/api/games")
+    async def list_games() -> Dict[str, Any]:
+        games_list = [
+            {
+                "id": GAMES[gid]["id"],
+                "name": GAMES[gid]["name"],
+                "tagline": GAMES[gid]["tagline"],
+                "url": GAMES[gid]["url"],
+                "input_hint": GAMES[gid]["input_hint"],
+                "accent": GAMES[gid]["accent"],
+            }
+            for gid in GAME_ORDER
+        ]
+        return {"ok": True, "storage": "none", "games": games_list}
+
+    @fastapi_app.get("/api/sample/{game_id}")
+    async def get_sample(game_id: str) -> Any:
+        if game_id not in GAMES:
+            return JSONResponse({"ok": False, "error": "Unknown game."}, status_code=404)
+        sample_text = await run_in_threadpool(_read_sample_text, game_id)
+        return {"ok": True, "game": game_id, "input": sample_text}
+
+    @fastapi_app.post("/api/solve/{game_id}")
+    async def solve_endpoint(game_id: str, payload: SolveRequest) -> Any:
+        if game_id not in GAMES:
+            return JSONResponse({"ok": False, "error": "Unknown game."}, status_code=404)
+        try:
+            if payload.sample:
+                text = await run_in_threadpool(_read_sample_text, game_id)
+                source = "sample"
+            else:
+                text = payload.input
+                source = "custom"
+            if not text.strip():
+                raise ValueError("Please provide a puzzle input.")
+            if len(text.encode("utf-8")) > MAX_BODY_BYTES:
                 raise ValueError("Request body is too large.")
-            if length == 0:
-                return {}
-            raw = self.rfile.read(length).decode("utf-8")
-            data = json.loads(raw)
-            if not isinstance(data, dict):
-                raise ValueError("JSON body must be an object.")
-            return data
+            result = await run_in_threadpool(solve_game, game_id, text, payload.words)
+            return {"ok": True, "source": source, "result": result}
+        except ValueError as exc:
+            return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
 
-        def do_GET(self) -> None:  # noqa: N802
-            parsed = urlparse(self.path)
-            path = parsed.path
+    @fastapi_app.post("/api/fetch-and-solve/{game_id}")
+    async def fetch_and_solve_endpoint(game_id: str) -> Any:
+        if game_id not in GAMES:
+            return JSONResponse({"ok": False, "error": "Unknown game."}, status_code=404)
+        outcome = await run_in_threadpool(fetcher, game_id)
+        return outcome
 
-            if path in _STATIC_FILES:
-                filename, content_type = _STATIC_FILES[path]
-                file_path = (WEB_DIR / filename).resolve()
-                if file_path.parent != WEB_DIR.resolve() or not file_path.is_file():
-                    self._send_json({"ok": False, "error": "Not found"}, status=404)
-                    return
-                raw = file_path.read_bytes()
-                self.send_response(HTTPStatus.OK)
-                self.send_header("Content-Type", content_type)
-                self.send_header("Content-Length", str(len(raw)))
-                self._send_headers_common()
-                self.end_headers()
-                self.wfile.write(raw)
-                return
+    @fastapi_app.post("/api/ocr/{game_id}")
+    async def ocr_endpoint(game_id: str, payload: OcrRequest) -> Any:
+        if game_id not in GAMES:
+            return JSONResponse({"ok": False, "error": "Unknown game."}, status_code=404)
+        if len(payload.image.encode("utf-8")) > MAX_OCR_BODY_BYTES:
+            return JSONResponse(
+                {"ok": False, "error": "Screenshot payload is too large."}, status_code=400
+            )
+        try:
+            ocr_out = await run_in_threadpool(ocr_handler, game_id, payload.image)
+            extracted_text = ocr_out["extracted_text"]
+            result = None
+            auto_solved = False
+            solve_error = None
+            try:
+                result = await run_in_threadpool(solve_game, game_id, extracted_text)
+                auto_solved = True
+            except ValueError as exc:
+                solve_error = str(exc)
+            return {
+                "ok": True,
+                "source": "screenshot",
+                "extracted_text": extracted_text,
+                "token_count": ocr_out.get("token_count", 0),
+                "hint": ocr_out.get("hint", ""),
+                "auto_solved": auto_solved,
+                "result": result,
+                "solve_error": solve_error,
+            }
+        except ValueError as exc:
+            return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
+        except (FileNotFoundError, RuntimeError, subprocess.TimeoutExpired) as exc:
+            return JSONResponse({"ok": False, "error": str(exc)}, status_code=500)
 
-            if path == "/api/games":
-                games_list = [
-                    {
-                        "id": GAMES[gid]["id"],
-                        "name": GAMES[gid]["name"],
-                        "tagline": GAMES[gid]["tagline"],
-                        "url": GAMES[gid]["url"],
-                        "input_hint": GAMES[gid]["input_hint"],
-                        "accent": GAMES[gid]["accent"],
-                    }
-                    for gid in GAME_ORDER
-                ]
-                self._send_json(
-                    {"ok": True, "storage": "none", "games": games_list}
-                )
-                return
+    return fastapi_app
 
-            if path.startswith("/api/sample/"):
-                game_id = path[len("/api/sample/") :]
-                if game_id not in GAMES:
-                    self._send_json({"ok": False, "error": "Unknown game."}, status=404)
-                    return
-                sample_text = _read_sample_text(game_id)
-                self._send_json({"ok": True, "game": game_id, "input": sample_text})
-                return
 
-            self._send_json({"ok": False, "error": "Not found"}, status=404)
-
-        def do_POST(self) -> None:  # noqa: N802
-            parsed = urlparse(self.path)
-            path = parsed.path
-
-            if path.startswith("/api/solve/"):
-                game_id = path[len("/api/solve/") :]
-                if game_id not in GAMES:
-                    self._send_json({"ok": False, "error": "Unknown game."}, status=404)
-                    return
-                try:
-                    body = self._read_json_body()
-                    use_sample = bool(body.get("sample"))
-                    if use_sample:
-                        text = _read_sample_text(game_id)
-                        source = "sample"
-                    else:
-                        text = body.get("input", "")
-                        source = "custom"
-                    if not isinstance(text, str) or not text.strip():
-                        raise ValueError("Please provide a puzzle input.")
-                    words = body.get("words")
-                    if words is not None and (
-                        not isinstance(words, list)
-                        or not all(isinstance(w, str) for w in words)
-                    ):
-                        raise ValueError("`words` must be a list of strings.")
-                    result = solve_game(game_id, text, words=words)
-                    self._send_json(
-                        {"ok": True, "source": source, "result": result}
-                    )
-                except (ValueError, json.JSONDecodeError) as exc:
-                    self._send_json({"ok": False, "error": str(exc)}, status=400)
-                return
-
-            if path.startswith("/api/fetch-and-solve/"):
-                game_id = path[len("/api/fetch-and-solve/") :]
-                if game_id not in GAMES:
-                    self._send_json({"ok": False, "error": "Unknown game."}, status=404)
-                    return
-                outcome = fetcher(game_id)
-                self._send_json(outcome, status=200)
-                return
-
-            if path.startswith("/api/ocr/"):
-                game_id = path[len("/api/ocr/") :]
-                if game_id not in GAMES:
-                    self._send_json({"ok": False, "error": "Unknown game."}, status=404)
-                    return
-                try:
-                    body = self._read_json_body(max_bytes=MAX_OCR_BODY_BYTES)
-                    image_payload = body.get("image", "")
-                    ocr_out = ocr_handler(game_id, image_payload)
-                    extracted_text = ocr_out["extracted_text"]
-                    result = None
-                    auto_solved = False
-                    solve_error = None
-                    try:
-                        result = solve_game(game_id, extracted_text)
-                        auto_solved = True
-                    except ValueError as exc:
-                        solve_error = str(exc)
-                    self._send_json(
-                        {
-                            "ok": True,
-                            "source": "screenshot",
-                            "extracted_text": extracted_text,
-                            "token_count": ocr_out.get("token_count", 0),
-                            "hint": ocr_out.get("hint", ""),
-                            "auto_solved": auto_solved,
-                            "result": result,
-                            "solve_error": solve_error,
-                        },
-                        status=200,
-                    )
-                except (ValueError, json.JSONDecodeError) as exc:
-                    self._send_json({"ok": False, "error": str(exc)}, status=400)
-                except (FileNotFoundError, RuntimeError, subprocess.TimeoutExpired) as exc:
-                    self._send_json({"ok": False, "error": str(exc)}, status=500)
-                return
-
-            self._send_json({"ok": False, "error": "Not found"}, status=404)
-
-    return Handler
+app = create_app()
 
 
 def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Run the stateless LinkedIn Games Solvers web UI."
+        description="Run the stateless LinkedIn Games Solvers FastAPI web UI."
     )
     parser.add_argument("--host", default="127.0.0.1", help="Bind host (default: 127.0.0.1)")
     parser.add_argument("--port", type=int, default=8000, help="Bind port (default: 8000)")
     args = parser.parse_args(argv)
 
-    mimetypes.init()
-    server = ThreadingHTTPServer((args.host, args.port), make_handler())
-    print(f"LinkedIn Games Solver UI running at http://{args.host}:{args.port}")
+    print(f"LinkedIn Games Solver UI (FastAPI) running at http://{args.host}:{args.port}")
+    print(f"API docs: http://{args.host}:{args.port}/docs")
     print("Mode: stateless (zero storage, Cache-Control: no-store)")
-    try:
-        server.serve_forever()
-    except KeyboardInterrupt:
-        print("\nShutting down.")
-    finally:
-        server.server_close()
+    uvicorn.run(app, host=args.host, port=args.port, log_level="warning")
     return 0
 
 
