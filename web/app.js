@@ -683,10 +683,10 @@ async function checkAllSixLive() {
           method: "POST",
           body: JSON.stringify({}),
         });
-        if (data.ok) {
-          setCardStatus(g.id, "ok", "Live board fetched & solved.");
+        if (data.ok && data.result) {
+          setCardStatus(g.id, "ok", `Live solved in ${data.result.elapsed_ms} ms.`);
         } else {
-          setCardStatus(g.id, "warn", "Live fetch blocked / JS-only. Use Paste or Sample.");
+          setCardStatus(g.id, "warn", "Live fetch requires manual paste or sample.");
         }
       })
     );

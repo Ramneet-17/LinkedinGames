@@ -182,17 +182,17 @@ class TestWebServer(unittest.TestCase):
     def test_fetch_linkedin_puzzle_handles_http_errors(self):
         def fake_403(_req, timeout=8.0):
             raise urllib.error.HTTPError(
-                "https://www.linkedin.com/games/queens", 403, "Forbidden", {}, None
+                "https://www.linkedin.com/games/patches", 403, "Forbidden", {}, None
             )
 
-        res = server.fetch_linkedin_puzzle("queens", opener=fake_403)
+        res = server.fetch_linkedin_puzzle("patches", opener=fake_403)
         self.assertFalse(res["ok"])
         self.assertEqual(res["status"], "blocked")
 
         def fake_ok(_req, timeout=8.0):
             return _FakeResponse('<html><script src="bundle.js"></script></html>')
 
-        res2 = server.fetch_linkedin_puzzle("zip", opener=fake_ok)
+        res2 = server.fetch_linkedin_puzzle("wend", opener=fake_ok)
         self.assertFalse(res2["ok"])
         self.assertEqual(res2["status"], "requires_browser")
 
@@ -203,7 +203,7 @@ class TestWebServer(unittest.TestCase):
             captured["headers"] = {k.lower(): v for k, v in req.header_items()}
             return _FakeResponse('<html><script src="bundle.js"></script></html>')
 
-        server.fetch_linkedin_puzzle("queens", opener=capture_opener)
+        server.fetch_linkedin_puzzle("sumbreak", opener=capture_opener)
         headers = captured["headers"]
         for forbidden in ("cookie", "authorization", "proxy-authorization"):
             self.assertNotIn(forbidden, headers)
@@ -217,6 +217,78 @@ class TestWebServer(unittest.TestCase):
         self.assertFalse(
             any(isinstance(h, urllib.request.HTTPCookieProcessor) for h in opener.handlers)
         )
+
+    def test_parse_queens_dom_and_live_fetch(self):
+        colors_5x5 = [
+            0, 0, 0, 1, 1,
+            0, 2, 1, 1, 1,
+            2, 2, 3, 1, 1,
+            2, 3, 3, 4, 4,
+            3, 3, 3, 4, 4,
+        ]
+        divs = "\n".join(
+            f'<div class="queens-cell-with-border cell-color-{cid}" data-cell-idx="{i}"></div>'
+            for i, cid in enumerate(colors_5x5)
+        )
+        dom = f'<html><div style="--rows: 5; --cols: 5">{divs}</div></html>'
+        res = server.fetch_linkedin_puzzle("queens", dom_fetcher=lambda _url: dom)
+        self.assertTrue(res["ok"], res)
+        self.assertEqual(res["source"], "linkedin_live")
+        self.assertTrue(res["result"]["verified"])
+        self.assertEqual(res["result"]["size"], 5)
+
+    def test_parse_zip_dom_with_walls(self):
+        cells = []
+        for idx in range(4):
+            content = ""
+            extra = ""
+            if idx == 0:
+                content = '<div class="trail-cell-content">1</div>'
+                extra = " trail-cell-wall--right"
+            elif idx == 1:
+                content = '<div class="trail-cell-content">2</div>'
+            cells.append(
+                f'<div class="trail-cell{extra}" data-cell-idx="{idx}">{content}</div>'
+            )
+        dom = f'<div class="trail-grid" style="--rows: 2; --cols: 2;">{"".join(cells)}</div>'
+        parsed = json.loads(server.parse_zip_dom(dom))
+        self.assertEqual(parsed["rows"], 2)
+        self.assertEqual(parsed["cols"], 2)
+        self.assertEqual(parsed["numbers"], {"1": [0, 0], "2": [0, 1]})
+        self.assertEqual(parsed["walls"], [[[0, 0], [0, 1]]])
+
+        res = server.fetch_linkedin_puzzle("zip", dom_fetcher=lambda _url: dom)
+        self.assertTrue(res["ok"], res)
+        self.assertEqual(res["source"], "linkedin_live")
+        self.assertTrue(res["result"]["verified"])
+
+    def test_parse_mini_sudoku_dom_and_live_fetch(self):
+        clues = [
+            0, 0, 1, 0, 3, 0,
+            4, 0, 2, 0, 1, 0,
+            1, 0, 0, 0, 0, 0,
+            0, 0, 0, 0, 0, 1,
+            0, 1, 0, 3, 0, 4,
+            0, 6, 0, 1, 0, 0,
+        ]
+        cells = [
+            f'<div class="sudoku-cell" data-cell-idx="{i}">'
+            f'<div class="sudoku-cell-content">{v if v else ""}</div></div>'
+            for i, v in enumerate(clues)
+        ]
+        dom = f'<div class="sudoku-grid">{"".join(cells)}</div>'
+        res = server.fetch_linkedin_puzzle("mini-sudoku", dom_fetcher=lambda _url: dom)
+        self.assertTrue(res["ok"], res)
+        self.assertEqual(res["source"], "linkedin_live")
+        self.assertTrue(res["result"]["verified"])
+        self.assertTrue(res["result"]["unique"])
+
+    def test_dom_parser_failure_returns_honest_error(self):
+        res = server.fetch_linkedin_puzzle(
+            "queens", dom_fetcher=lambda _url: "<html><title>LinkedIn</title></html>"
+        )
+        self.assertFalse(res["ok"])
+        self.assertEqual(res["status"], "requires_browser")
 
     def test_unknown_game_and_traversal_rejected(self):
         st, _, _ = self._post("/api/solve/unknown", {"sample": True})

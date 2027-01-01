@@ -18,10 +18,14 @@ import importlib.util
 import json
 import mimetypes
 import re
+import shutil
+import subprocess
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.request
+from html.parser import HTMLParser
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -32,6 +36,19 @@ ROOT_DIR = Path(__file__).resolve().parent.parent
 WEB_DIR = Path(__file__).resolve().parent
 MAX_BODY_BYTES = 512 * 1024
 FETCH_TIMEOUT_SECONDS = 8.0
+CHROME_TIMEOUT_SECONDS = 30.0
+CHROME_CANDIDATES = (
+    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+    "google-chrome",
+    "chromium",
+    "chromium-browser",
+)
+
+LIVE_VIEW_URLS: Dict[str, str] = {
+    "queens": "https://www.linkedin.com/games/view/queens/desktop/?skipStartScreen=true",
+    "zip": "https://www.linkedin.com/games/view/zip/desktop/?skipStartScreen=true",
+    "mini-sudoku": "https://www.linkedin.com/games/view/mini-sudoku/desktop/?skipStartScreen=true",
+}
 
 GAMES: Dict[str, Dict[str, Any]] = {
     "queens": {
@@ -450,12 +467,309 @@ def _anonymous_open(req: urllib.request.Request, timeout: float = FETCH_TIMEOUT_
     return opener.open(req, timeout=timeout)
 
 
+def _find_chrome() -> Optional[str]:
+    """Locate an installed Chrome/Chromium binary without installing anything."""
+    for candidate in CHROME_CANDIDATES:
+        if candidate.startswith("/"):
+            if Path(candidate).is_file():
+                return candidate
+        else:
+            found = shutil.which(candidate)
+            if found:
+                return found
+    return None
+
+
+def dump_incognito_dom(url: str, timeout: float = CHROME_TIMEOUT_SECONDS) -> str:
+    """Render a public URL in a throwaway incognito headless Chrome profile.
+
+    No user profile, cookies, saved credentials, or browser state are reused;
+    the temporary user-data-dir is deleted immediately after exit.
+    """
+    chrome = _find_chrome()
+    if not chrome:
+        raise FileNotFoundError("Google Chrome / Chromium binary not found on this machine.")
+    with tempfile.TemporaryDirectory(prefix="li_games_incog_") as tmpdir:
+        proc = subprocess.run(
+            [
+                chrome,
+                "--headless=new",
+                "--incognito",
+                f"--user-data-dir={tmpdir}",
+                "--no-first-run",
+                "--no-default-browser-check",
+                "--disable-gpu",
+                "--disable-extensions",
+                "--disable-sync",
+                "--virtual-time-budget=12000",
+                "--dump-dom",
+                url,
+            ],
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            check=False,
+        )
+        if proc.returncode != 0 and not proc.stdout:
+            raise RuntimeError(f"Chrome exited with code {proc.returncode}.")
+        return proc.stdout
+
+
+def parse_queens_dom(dom: str) -> str:
+    """Extract the N x N region color grid from LinkedIn Queens guest DOM."""
+    cells: Dict[int, str] = {}
+    for match in re.finditer(
+        r'<div\s+[^>]*class="[^"]*\bqueens-cell-with-border\b[^"]*\bcell-color-(\d+)\b[^"]*"[^>]*'
+        r'data-cell-idx="(\d+)"',
+        dom,
+    ):
+        color_id, idx_str = match.group(1), match.group(2)
+        cells[int(idx_str)] = color_id
+    if not cells:
+        for match in re.finditer(
+            r'<div\s+[^>]*data-cell-idx="(\d+)"[^>]*class="[^"]*\bqueens-cell-with-border\b[^"]*'
+            r'\bcell-color-(\d+)\b[^"]*"',
+            dom,
+        ):
+            idx_str, color_id = match.group(1), match.group(2)
+            cells[int(idx_str)] = color_id
+    if not cells:
+        raise ValueError("Could not find Queens board cells in rendered DOM.")
+
+    size = int(round(len(cells) ** 0.5))
+    if size * size != len(cells):
+        raise ValueError(f"Expected a square Queens grid, found {len(cells)} cells.")
+
+    rows = []
+    for r in range(size):
+        row_tokens = []
+        for c in range(size):
+            idx = r * size + c
+            if idx not in cells:
+                raise ValueError(f"Missing Queens cell index {idx}.")
+            row_tokens.append(f"R{cells[idx]}")
+        rows.append(" ".join(row_tokens))
+    return "\n".join(rows)
+
+
+class _ZipDOMParser(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__()
+        self.rows: Optional[int] = None
+        self.cols: Optional[int] = None
+        self._div_depth = 0
+        self._cur_idx: Optional[int] = None
+        self._cur_depth: Optional[int] = None
+        self._in_content = False
+        self._content_depth: Optional[int] = None
+        self._buf: List[str] = []
+        self.numbers: Dict[int, int] = {}
+        self.wall_dirs: Dict[int, set] = {}
+
+    def _record_wall_tokens(self, cls: str) -> None:
+        if self._cur_idx is None:
+            return
+        dirs = self.wall_dirs.setdefault(self._cur_idx, set())
+        for token in cls.split():
+            if "wall" not in token:
+                continue
+            for side in ("top", "bottom", "left", "right"):
+                if re.search(rf"(?:^|[-_]){side}(?:$|[-_])", token):
+                    dirs.add(side)
+
+    def handle_starttag(self, tag: str, attrs: List[Tuple[str, Optional[str]]]) -> None:
+        if tag != "div":
+            return
+        self._div_depth += 1
+        d = {k: (v or "") for k, v in attrs}
+        cls = d.get("class", "")
+        cls_tokens = cls.split()
+        style = d.get("style", "")
+
+        if "trail-grid" in cls_tokens and "--rows:" in style:
+            m = re.search(r"--rows:\s*(\d+);\s*--cols:\s*(\d+)", style)
+            if m:
+                self.rows, self.cols = int(m.group(1)), int(m.group(2))
+
+        if "data-cell-idx" in d and "trail-cell" in cls_tokens:
+            self._cur_idx = int(d["data-cell-idx"])
+            self._cur_depth = self._div_depth
+            self._record_wall_tokens(cls)
+        elif self._cur_idx is not None:
+            self._record_wall_tokens(cls)
+            if "trail-cell-content" in cls_tokens:
+                self._in_content = True
+                self._content_depth = self._div_depth
+                self._buf = []
+
+    def handle_data(self, data: str) -> None:
+        if self._in_content:
+            self._buf.append(data)
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag != "div":
+            return
+        if self._in_content and self._div_depth == self._content_depth:
+            txt = "".join(self._buf).strip()
+            if txt.isdigit() and self._cur_idx is not None:
+                self.numbers[int(txt)] = self._cur_idx
+            self._in_content = False
+        if self._cur_idx is not None and self._div_depth == self._cur_depth:
+            self._cur_idx = None
+        self._div_depth -= 1
+
+
+def parse_zip_dom(dom: str) -> str:
+    """Extract Zip grid dimensions, waypoints, and any walls from guest DOM."""
+    parser = _ZipDOMParser()
+    parser.feed(dom)
+    if not parser.rows or not parser.cols or not parser.numbers:
+        raise ValueError("Could not find Zip board data in rendered DOM.")
+
+    rows, cols = parser.rows, parser.cols
+    numbers = {
+        str(num): [idx // cols, idx % cols]
+        for num, idx in sorted(parser.numbers.items())
+    }
+    wall_set = set()
+    for idx, dirs in parser.wall_dirs.items():
+        r, c = divmod(idx, cols)
+        for side in dirs:
+            if side == "top" and r > 0:
+                a, b = (r - 1, c), (r, c)
+            elif side == "bottom" and r + 1 < rows:
+                a, b = (r, c), (r + 1, c)
+            elif side == "left" and c > 0:
+                a, b = (r, c - 1), (r, c)
+            elif side == "right" and c + 1 < cols:
+                a, b = (r, c), (r, c + 1)
+            else:
+                continue
+            wall_set.add((a, b))
+
+    walls = [[list(a), list(b)] for a, b in sorted(wall_set)]
+    return json.dumps({"rows": rows, "cols": cols, "numbers": numbers, "walls": walls})
+
+
+class _MiniSudokuDOMParser(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__()
+        self._div_depth = 0
+        self._cur_idx: Optional[int] = None
+        self._cur_depth: Optional[int] = None
+        self._in_content = False
+        self._content_depth: Optional[int] = None
+        self._buf: List[str] = []
+        self.cells: Dict[int, int] = {}
+
+    def handle_starttag(self, tag: str, attrs: List[Tuple[str, Optional[str]]]) -> None:
+        if tag != "div":
+            return
+        self._div_depth += 1
+        d = {k: (v or "") for k, v in attrs}
+        cls_tokens = d.get("class", "").split()
+        if "data-cell-idx" in d and "sudoku-cell" in cls_tokens:
+            self._cur_idx = int(d["data-cell-idx"])
+            self._cur_depth = self._div_depth
+        elif self._cur_idx is not None and "sudoku-cell-content" in cls_tokens:
+            self._in_content = True
+            self._content_depth = self._div_depth
+            self._buf = []
+
+    def handle_data(self, data: str) -> None:
+        if self._in_content:
+            self._buf.append(data)
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag != "div":
+            return
+        if self._in_content and self._div_depth == self._content_depth:
+            txt = "".join(self._buf).strip()
+            if self._cur_idx is not None:
+                self.cells[self._cur_idx] = int(txt) if txt.isdigit() else 0
+            self._in_content = False
+        if self._cur_idx is not None and self._div_depth == self._cur_depth:
+            self._cur_idx = None
+        self._div_depth -= 1
+
+
+def parse_mini_sudoku_dom(dom: str) -> str:
+    """Extract the 6x6 clue grid from LinkedIn Mini Sudoku guest DOM."""
+    parser = _MiniSudokuDOMParser()
+    parser.feed(dom)
+    if len(parser.cells) != 36:
+        raise ValueError(
+            f"Expected 36 Mini Sudoku cells in rendered DOM, found {len(parser.cells)}."
+        )
+    lines = []
+    for r in range(6):
+        row = [str(parser.cells[r * 6 + c]) if parser.cells[r * 6 + c] else "." for c in range(6)]
+        lines.append(" ".join(row))
+    return "\n".join(lines)
+
+
+_DOM_PARSERS: Dict[str, Callable[[str], str]] = {
+    "queens": parse_queens_dom,
+    "zip": parse_zip_dom,
+    "mini-sudoku": parse_mini_sudoku_dom,
+}
+
+
 def fetch_linkedin_puzzle(
     game_id: str,
+    dom_fetcher: Callable[[str], str] = dump_incognito_dom,
     opener: Callable[..., Any] = _anonymous_open,
 ) -> Dict[str, Any]:
-    """Attempt an anonymous, cookie-free GET to the public LinkedIn game URL."""
+    """Fetch and solve a public LinkedIn game anonymously (incognito, zero credentials)."""
     info = GAMES[game_id]
+
+    if game_id in LIVE_VIEW_URLS and game_id in _DOM_PARSERS:
+        target_url = LIVE_VIEW_URLS[game_id]
+        try:
+            dom = dom_fetcher(target_url)
+        except FileNotFoundError as exc:
+            return {
+                "ok": False,
+                "status": "requires_browser",
+                "game": game_id,
+                "url": info["url"],
+                "message": f"{exc} Paste today's board manually to solve it.",
+            }
+        except (subprocess.TimeoutExpired, OSError, RuntimeError) as exc:
+            return {
+                "ok": False,
+                "status": "network_error",
+                "game": game_id,
+                "url": info["url"],
+                "message": (
+                    f"Could not render {target_url} in incognito Chrome ({exc}). "
+                    "Paste today's board directly or try the sample puzzle."
+                ),
+            }
+
+        try:
+            puzzle_text = _DOM_PARSERS[game_id](dom)
+            result = solve_game(game_id, puzzle_text)
+        except ValueError as exc:
+            verdict = classify_linkedin_html(dom)
+            return {
+                "ok": False,
+                "status": verdict["status"],
+                "game": game_id,
+                "url": info["url"],
+                "message": f"{exc} ({verdict['message']})",
+            }
+
+        return {
+            "ok": True,
+            "source": "linkedin_live",
+            "game": game_id,
+            "url": target_url,
+            "result": result,
+        }
+
+    # Patches, Wend, and Sumbreak currently load behind client-side verification
+    # (invisible reCAPTCHA v3) on LinkedIn's web app, which we do not bypass.
     req = urllib.request.Request(
         info["url"],
         headers={
@@ -518,7 +832,12 @@ def fetch_linkedin_puzzle(
         "status": verdict["status"],
         "game": game_id,
         "url": info["url"],
-        "message": verdict["message"],
+        "message": (
+            f"{info['name']} loads behind LinkedIn's client-side JS/verification runtime, "
+            "which cannot be fetched automatically in incognito mode without bypassing checks. "
+            "Paste today's board here or click Solve Sample. "
+            f"({verdict['status']})"
+        ),
     }
 
 

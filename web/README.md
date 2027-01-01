@@ -25,9 +25,8 @@ python3 web/server.py --host 127.0.0.1 --port 8080
 
 ## Live Fetch Note
 
-Clicking **Fetch & Solve** (or **Check All 6 Live**) performs a plain unauthenticated `GET` to the public LinkedIn game page (`https://www.linkedin.com/games/<game>`). It never replays credentials, never probes undocumented APIs, and never bypasses login walls or CAPTCHAs.
-
-Because LinkedIn renders daily boards dynamically via client-side JavaScript and restricts automated HTTP requests, live HTTP fetching typically reports `requires_browser` or `blocked`. When that happens, open the game directly in your browser and paste the board into the **Puzzle Input** box to solve it in memory (never silently substituted with sample data).
+- **Queens, Zip, and Mini Sudoku** fetch **live today's boards** in a throwaway incognito headless Chrome session (`--headless=new --incognito --user-data-dir=<temp>`, deleted immediately after exit) against LinkedIn's public `/games/view/<game>/desktop/?skipStartScreen=true` pages — **zero credentials, zero cookies, zero saved profile, and zero external Python packages**. Boards are parsed with Python's `html.parser` and solved + verified in memory.
+- **Patches, Wend, and Sumbreak** currently load behind LinkedIn's client-side verification (invisible reCAPTCHA v3) on the web app, which we do not bypass. Clicking **Fetch & Solve** reports that honestly, and you can use **Paste Board** or **Solve Sample** in memory.
 
 ## Visual Renderers
 
