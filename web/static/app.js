@@ -1211,8 +1211,16 @@ function renderPatches(container, data) {
     const width = rect.width * cellSize - gap;
     const height = rect.height * cellSize - gap;
 
+    // Position the clue badge inside its exact original source cell (not centered in the patch).
+    const relRow = rect.clue_row - rect.r0;
+    const relCol = rect.clue_col - rect.c0;
+    const badgeLeft = relCol * cellSize + cellSize / 2 - gap / 2;
+    const badgeTop = relRow * cellSize + cellSize / 2 - gap / 2;
+
     const badge = el("span", {
-      className: "patch-badge",
+      className: "patch-badge pinned",
+      style: `left:${badgeLeft}px;top:${badgeTop}px;`,
+      title: `Clue at Row ${rect.clue_row + 1}, Col ${rect.clue_col + 1}`,
       html: `${PATCH_SHAPE_SVGS[rect.shape] || ""}${
         rect.area == null ? "" : `<span>${rect.area}</span>`
       }`,
