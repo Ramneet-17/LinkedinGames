@@ -68,6 +68,8 @@ function el(tag, attrs = {}, children = []) {
       node.innerHTML = val;
     } else if (key.startsWith("on") && typeof val === "function") {
       node.addEventListener(key.slice(2).toLowerCase(), val);
+    } else if (typeof val === "boolean") {
+      if (val) node.setAttribute(key, "");
     } else {
       node.setAttribute(key, String(val));
     }
