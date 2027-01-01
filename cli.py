@@ -7,6 +7,16 @@ from tempfile import TemporaryDirectory
 from scripts.build_frontend import LOCAL, PAGES, build_pages, compile_profile
 
 
+def create_static_app(directory: Path):
+    """Serve files with Starlette handling missing paths and unsupported methods."""
+    from starlette.applications import Starlette
+    from starlette.staticfiles import StaticFiles
+
+    app = Starlette()
+    app.mount("/", StaticFiles(directory=directory, html=True))
+    return app
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--profile", required=True, choices=("local", "static"))
@@ -36,9 +46,8 @@ def main():
     print(f"Built {PAGES}")
     if not args.build_only:
         import uvicorn
-        from starlette.staticfiles import StaticFiles
 
-        uvicorn.run(StaticFiles(directory=PAGES, html=True), host="127.0.0.1", port=args.port or 8090)
+        uvicorn.run(create_static_app(PAGES), host="127.0.0.1", port=args.port or 8090)
     return 0
 
 
