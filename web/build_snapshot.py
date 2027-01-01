@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
-"""Build a static JSON snapshot of today's LinkedIn puzzles for GitHub Pages.
+"""Build a compact static JSON snapshot + index for GitHub Pages (with 7-day history).
+
+Layout under web/static/data/:
+  index.json                 # Shared game metadata + list of available dates (newest first)
+  history/YYYY-MM-DD.json    # Minified daily snapshot (entries + optional errors)
 
 Fetches all playable games anonymously via incognito headless Chrome (no credentials,
-no cookies, no anti-bot bypass) and writes a self-contained snapshot JSON matching
-the shape consumed by web/static/app.js in static mode.
+no cookies, no anti-bot bypass).
 """
 
 from __future__ import annotations
@@ -16,6 +19,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
 WEB_DIR = Path(__file__).resolve().parent
+DEFAULT_DATA_DIR = WEB_DIR / "static" / "data"
 if str(WEB_DIR) not in sys.path:
     sys.path.insert(0, str(WEB_DIR))
 
@@ -44,13 +48,27 @@ def _games_metadata() -> List[Dict[str, Any]]:
     ]
 
 
+def _dump_compact(payload: Dict[str, Any]) -> str:
+    return json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+
+
+def _compact_entry(source: str, result: Dict[str, Any], input_text: str) -> Dict[str, Any]:
+    """Keep everything the renderers need without wasting bytes on unused fields."""
+    entry: Dict[str, Any] = {"source": source, "result": result}
+    if input_text:
+        entry["inputText"] = input_text
+    return entry
+
+
 def build_snapshot(
     fetcher: Callable[[str], Dict[str, Any]] = fetch_linkedin_puzzle,
     *,
     samples_only: bool = False,
+    date_str: Optional[str] = None,
 ) -> Dict[str, Any]:
-    """Build the snapshot payload without crashing on individual game failures."""
+    """Build a single compact daily snapshot without crashing on individual failures."""
     now = datetime.now(timezone.utc)
+    day = date_str or now.strftime("%Y-%m-%d")
     entries: Dict[str, Dict[str, Any]] = {}
     errors: Dict[str, Dict[str, str]] = {}
 
@@ -59,22 +77,18 @@ def build_snapshot(
             try:
                 text = _read_sample_text(gid)
                 result = solve_game(gid, text)
-                entries[gid] = {
-                    "source": "sample",
-                    "result": result,
-                    "inputText": text,
-                }
+                entries[gid] = _compact_entry("sample", result, text)
             except Exception as exc:  # noqa: BLE001
                 errors[gid] = {"status": "error", "message": str(exc)}
             continue
 
         outcome = fetcher(gid)
         if outcome.get("ok") and outcome.get("result"):
-            entries[gid] = {
-                "source": outcome.get("source", "linkedin_live"),
-                "result": outcome["result"],
-                "inputText": outcome.get("puzzle_text", ""),
-            }
+            entries[gid] = _compact_entry(
+                str(outcome.get("source", "linkedin_live")),
+                outcome["result"],
+                str(outcome.get("puzzle_text", "")),
+            )
         else:
             errors[gid] = {
                 "status": str(outcome.get("status", "unavailable")),
@@ -85,25 +99,69 @@ def build_snapshot(
                 ),
             }
 
-    return {
-        "mode": "static_snapshot",
-        "snapshot_kind": "sample" if samples_only else "linkedin_live",
-        "date": now.strftime("%Y-%m-%d"),
+    snapshot: Dict[str, Any] = {
+        "date": day,
         "generated_at": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
-        "games": _games_metadata(),
+        "kind": "sample" if samples_only else "live",
         "entries": entries,
-        "errors": errors,
     }
+    if errors:
+        snapshot["errors"] = errors
+    return snapshot
+
+
+def write_snapshot_to_history(data_dir: Path, snapshot: Dict[str, Any]) -> Path:
+    """Write the compact daily file and refresh data/index.json."""
+    history_dir = data_dir / "history"
+    history_dir.mkdir(parents=True, exist_ok=True)
+
+    day = snapshot["date"]
+    day_path = history_dir / f"{day}.json"
+    day_path.write_text(_dump_compact(snapshot), encoding="utf-8")
+
+    refresh_index(data_dir)
+    return day_path
+
+
+def refresh_index(data_dir: Path) -> Dict[str, Any]:
+    """Scan data/history/YYYY-MM-DD.json and write compact data/index.json."""
+    history_dir = data_dir / "history"
+    history_dir.mkdir(parents=True, exist_ok=True)
+    dates = sorted(
+        (p.stem for p in history_dir.glob("*.json") if _is_iso_date(p.stem)),
+        reverse=True,
+    )
+    index_payload = {
+        "mode": "static_snapshot",
+        "latest": dates[0] if dates else None,
+        "dates": dates,
+        "games": _games_metadata(),
+    }
+    (data_dir / "index.json").write_text(_dump_compact(index_payload), encoding="utf-8")
+    return index_payload
+
+
+def _is_iso_date(value: str) -> bool:
+    try:
+        datetime.strptime(value, "%Y-%m-%d")
+        return len(value) == 10
+    except ValueError:
+        return False
 
 
 def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Fetch and solve today's puzzles into a static JSON snapshot."
+        description="Fetch and solve today's puzzles into compact static JSON with history."
     )
     parser.add_argument(
-        "--output",
-        default=str(WEB_DIR / "static" / "data" / "today.json"),
-        help="Destination JSON path (default: web/static/data/today.json)",
+        "--data-dir",
+        default=str(DEFAULT_DATA_DIR),
+        help="Destination data directory (default: web/static/data)",
+    )
+    parser.add_argument(
+        "--date",
+        default=None,
+        help="Override snapshot date (YYYY-MM-DD, defaults to UTC today).",
     )
     parser.add_argument(
         "--samples-only",
@@ -117,23 +175,26 @@ def main(argv: Optional[List[str]] = None) -> int:
     )
     args = parser.parse_args(argv)
 
-    snapshot = build_snapshot(samples_only=args.samples_only)
-    out_path = Path(args.output)
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    out_path.write_text(
-        json.dumps(snapshot, ensure_ascii=False, indent=2) + "\n",
-        encoding="utf-8",
-    )
+    if args.date and not _is_iso_date(args.date):
+        parser.error("--date must be formatted as YYYY-MM-DD")
+
+    data_dir = Path(args.data_dir)
+    snapshot = build_snapshot(samples_only=args.samples_only, date_str=args.date)
+    day_path = write_snapshot_to_history(data_dir, snapshot)
 
     ok_count = len(snapshot["entries"])
     total = len(PLAYABLE_GAME_ORDER)
-    print(f"Snapshot written to {out_path} ({ok_count}/{total} solved, date={snapshot['date']})")
+    size_kb = day_path.stat().st_size / 1024
+    print(
+        f"Snapshot written to {day_path} ({size_kb:.1f} KB compact, "
+        f"{ok_count}/{total} solved, date={snapshot['date']})"
+    )
     for gid in PLAYABLE_GAME_ORDER:
         if gid in snapshot["entries"]:
             ms = snapshot["entries"][gid]["result"].get("elapsed_ms")
             print(f"  OK   {gid}: solved in {ms} ms")
         else:
-            err = snapshot["errors"].get(gid, {})
+            err = snapshot.get("errors", {}).get(gid, {})
             print(f"  FAIL {gid}: [{err.get('status')}] {err.get('message')}")
 
     if ok_count == 0 and not args.allow_empty:

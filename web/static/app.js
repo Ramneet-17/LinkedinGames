@@ -34,6 +34,7 @@ const state = {
   cardStatus: {},
   solutions: {}, // Mirrors server RAM-only session cache (or static snapshot) while tab is open.
   snapshotErrors: {},
+  snapshotDates: [],
   staticMode: false,
   snapshotDate: null,
   stepTimer: null,
@@ -736,11 +737,65 @@ function applyStaticModeChrome() {
   const welcomeCopy = document.querySelector("#stage-welcome p");
   if (welcomeCopy) {
     welcomeCopy.textContent = state.snapshotDate
-      ? `Select any puzzle on the left to inspect today's verified solutions (${state.snapshotDate}) with step-by-step logical flows.`
+      ? `Select any puzzle on the left to inspect verified solutions (${state.snapshotDate}) with step-by-step logical flows.`
       : "Select any puzzle on the left to inspect verified solutions with step-by-step logical flows.";
   }
   const footerMode = document.getElementById("footer-mode-label");
   if (footerMode) footerMode.textContent = "Static daily snapshot (GitHub Pages)";
+
+  const histSelect = document.getElementById("history-select");
+  if (histSelect && state.snapshotDates.length > 0) {
+    histSelect.innerHTML = "";
+    state.snapshotDates.forEach((d, idx) => {
+      histSelect.appendChild(
+        el("option", {
+          value: d,
+          text: idx === 0 ? `${d} (Latest)` : d,
+          selected: d === state.snapshotDate,
+        })
+      );
+    });
+    histSelect.classList.remove("hidden");
+  }
+}
+
+async function loadSnapshotForDate(dateStr, { openFirst = false } = {}) {
+  const prevGameId = state.activeGameId;
+  stopStepTimer();
+  clearBoardKeyHandler();
+  state.solutions = {};
+  state.cardStatus = {};
+  state.snapshotErrors = {};
+  state.snapshotDate = dateStr;
+
+  const snapRes = await fetch(`./data/history/${encodeURIComponent(dateStr)}.json`, {
+    cache: "no-store",
+  });
+  if (!snapRes.ok) throw new Error(`HTTP ${snapRes.status}`);
+  const snap = await snapRes.json();
+  state.snapshotDate = snap.date || dateStr;
+  state.snapshotErrors = snap.errors || {};
+  hydrateEntries(snap.entries || {}, { cachedSuffix: "" });
+  for (const [gid, err] of Object.entries(state.snapshotErrors)) {
+    if (!state.solutions[gid]) {
+      state.cardStatus[gid] = {
+        kind: "warn",
+        text: err.status === "blocked" ? "Blocked on CI" : "Unavailable today",
+        loading: false,
+      };
+    }
+  }
+  applyStaticModeChrome();
+  updateProgress();
+  renderGamesGrid();
+  renderStageTabs();
+
+  if (prevGameId && !openFirst) {
+    openStage(prevGameId, { showCached: true });
+  } else if (openFirst) {
+    const firstSolved = playableGames().find((g) => Boolean(state.solutions[g.id]));
+    if (firstSolved) openStage(firstSolved.id, { showCached: true });
+  }
 }
 
 function hydrateEntries(entries, { cachedSuffix = " (cached)" } = {}) {
@@ -789,39 +844,39 @@ async function init() {
   if (!loadedBackend) {
     state.staticMode = true;
     try {
-      const snapRes = await fetch("./data/today.json", { cache: "no-store" });
-      if (!snapRes.ok) throw new Error(`HTTP ${snapRes.status}`);
-      const snap = await snapRes.json();
-      state.games = snap.games || [];
-      state.snapshotDate = snap.date || null;
-      state.snapshotErrors = snap.errors || {};
-      hydrateEntries(snap.entries || {}, { cachedSuffix: "" });
-      for (const [gid, err] of Object.entries(state.snapshotErrors)) {
-        if (!state.solutions[gid]) {
-          state.cardStatus[gid] = {
-            kind: "warn",
-            text: err.status === "blocked" ? "Blocked on CI" : "Unavailable today",
-            loading: false,
-          };
-        }
+      const idxRes = await fetch("./data/index.json", { cache: "no-store" });
+      if (!idxRes.ok) throw new Error(`HTTP ${idxRes.status}`);
+      const index = await idxRes.json();
+      state.games = index.games || [];
+      state.snapshotDates = Array.isArray(index.dates) ? index.dates : [];
+      const targetDate = index.latest || state.snapshotDates[0];
+      if (targetDate) {
+        await loadSnapshotForDate(targetDate, { openFirst: true });
+      } else {
+        applyStaticModeChrome();
       }
     } catch {
+      applyStaticModeChrome();
       const welcomeCopy = document.querySelector("#stage-welcome p");
       if (welcomeCopy) {
-        welcomeCopy.textContent = "Could not load today's static snapshot (./data/today.json).";
+        welcomeCopy.textContent = "Could not load today's static snapshot (./data/index.json).";
       }
     }
-    applyStaticModeChrome();
   }
 
   updateProgress();
   renderGamesGrid();
   renderStageTabs();
 
-  // In static mode, open the first solved puzzle right away so visitors see a live board immediately.
-  if (state.staticMode) {
-    const firstSolved = playableGames().find((g) => Boolean(state.solutions[g.id]));
-    if (firstSolved) openStage(firstSolved.id, { showCached: true });
+  const histSelect = document.getElementById("history-select");
+  if (histSelect) {
+    histSelect.addEventListener("change", () => {
+      if (histSelect.value) {
+        loadSnapshotForDate(histSelect.value).catch(() => {
+          showNotice("error", `Could not load snapshot for ${histSelect.value}.`);
+        });
+      }
+    });
   }
 
   document.getElementById("theme-toggle").addEventListener("click", () => {

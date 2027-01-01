@@ -123,15 +123,18 @@ for dir in queens zip mini-sudoku patches wend sumbreak tango web; do
 done
 ```
 
-## GitHub Actions & Static Pages Snapshot
+## GitHub Actions & Static Pages (7-Day History)
 
-A daily workflow (`.github/workflows/daily-pages.yml`) runs `web/build_snapshot.py` in headless incognito Chrome, saves the solved snapshot to `web/static/data/today.json`, and deploys `web/static/` to **GitHub Pages**.
+Two GitHub Actions keep the static site compact and up to date:
 
-When opened without the FastAPI backend (such as on GitHub Pages), `web/static/app.js` automatically switches to **Static Snapshot mode**, rendering all solved boards and step-by-step logical flows from `./data/today.json` while hiding server-only controls (`Clear cache`, `Re-fetch`, `Input & OCR`).
+1. **Daily fetch & publish (`.github/workflows/daily-pages.yml`):** Runs `web/build_snapshot.py` in headless incognito Chrome, writes a minified daily file at `web/static/data/history/YYYY-MM-DD.json`, refreshes `web/static/data/index.json` (shared game metadata stored once), commits the compact data back to the repo, and deploys `web/static/` to **GitHub Pages**.
+2. **Weekly retention cleanup (`.github/workflows/prune-history.yml`):** Runs `web/prune_history.py --days 7` daily after the fetch, deletes any snapshot older than 7 days, updates `index.json`, commits the cleanup, and redeploys GitHub Pages.
+
+When opened without the FastAPI backend (such as on GitHub Pages), `web/static/app.js` automatically switches to **Static Snapshot mode**, rendering all solved boards and step-by-step logical flows with a **date selector** for browsing the last 7 days while hiding server-only controls (`Clear cache`, `Re-fetch`, `Input & OCR`).
 
 > **Note:** GitHub Pages is free on **public** repositories (private-repo Pages requires GitHub Pro, Team, or Student Developer Pack). Also, LinkedIn occasionally challenges automated requests from datacenter/CI IPs — any blocked game is recorded honestly as unavailable instead of failing the workflow.
 
-To test the static build locally:
+To test the static history build locally:
 
 ```bash
 .venv/bin/python web/build_snapshot.py --samples-only

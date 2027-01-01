@@ -1,0 +1,64 @@
+name: Prune Old Puzzle History (Keep 7 Days)
+
+on:
+  schedule:
+    # Runs daily at 02:30 UTC after the daily fetch workflow.
+    - cron: "30 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages-daily"
+  cancel-in-progress: false
+
+jobs:
+  prune-and-redeploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Delete snapshots older than 7 days and refresh index
+        run: python web/prune_history.py --data-dir web/static/data --days 7
+
+      - name: Commit pruned history if anything changed
+        id: commit_check
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A web/static/data
+          if ! git diff --cached --quiet; then
+            git commit -m "chore(history): prune snapshots older than 7 days [skip ci]"
+            git push
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "No expired snapshots found."
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Configure GitHub Pages
+        if: steps.commit_check.outputs.changed == 'true'
+        uses: actions/configure-pages@v5
+
+      - name: Upload updated static site artifact
+        if: steps.commit_check.outputs.changed == 'true'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: "web/static"
+
+      - name: Redeploy GitHub Pages
+        if: steps.commit_check.outputs.changed == 'true'
+        id: deployment
+        uses: actions/deploy-pages@v4

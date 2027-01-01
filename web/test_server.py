@@ -562,13 +562,16 @@ class TestWebServer(unittest.TestCase):
         self.assertEqual(self.client.get("/../queens/solver.py").status_code, 404)
 
     def test_build_snapshot_partial_success_and_samples(self):
+        import tempfile
+        from datetime import date
         import build_snapshot
+        import prune_history
 
-        sample_snap = build_snapshot.build_snapshot(samples_only=True)
-        self.assertEqual(sample_snap["mode"], "static_snapshot")
+        sample_snap = build_snapshot.build_snapshot(samples_only=True, date_str="2027-01-01")
+        self.assertEqual(sample_snap["date"], "2027-01-01")
         self.assertEqual(len(sample_snap["entries"]), len(server.PLAYABLE_GAME_ORDER))
-        self.assertEqual(sample_snap["errors"], {})
-        self.assertEqual(len(sample_snap["games"]), len(server.GAME_ORDER))
+        self.assertNotIn("errors", sample_snap)
+        self.assertNotIn("games", sample_snap)  # Games metadata lives once in index.json
 
         def partial_fetcher(game_id: str):
             if game_id == "queens":
@@ -580,10 +583,45 @@ class TestWebServer(unittest.TestCase):
                 }
             return {"ok": False, "status": "blocked", "message": "Blocked on CI"}
 
-        partial_snap = build_snapshot.build_snapshot(fetcher=partial_fetcher)
+        partial_snap = build_snapshot.build_snapshot(
+            fetcher=partial_fetcher, date_str="2027-01-02"
+        )
         self.assertEqual(list(partial_snap["entries"].keys()), ["queens"])
         self.assertEqual(partial_snap["errors"]["tango"]["status"], "blocked")
         self.assertNotIn("pinpoint", partial_snap["errors"])
+
+        with tempfile.TemporaryDirectory() as tmp:
+            data_dir = Path(tmp)
+            # Write 9 daily snapshots (2026-12-25 through 2027-01-02)
+            for day_num in range(25, 32):
+                d = f"2026-12-{day_num:02d}"
+                build_snapshot.write_snapshot_to_history(
+                    data_dir, {**sample_snap, "date": d}
+                )
+            build_snapshot.write_snapshot_to_history(
+                data_dir, {**sample_snap, "date": "2027-01-01"}
+            )
+            build_snapshot.write_snapshot_to_history(
+                data_dir, {**partial_snap, "date": "2027-01-02"}
+            )
+
+            # Verify files are compact/minified (single line, no pretty indentation)
+            raw_day = (data_dir / "history" / "2027-01-01.json").read_text(encoding="utf-8")
+            self.assertNotIn("\n", raw_day)
+            index_before = json.loads((data_dir / "index.json").read_text(encoding="utf-8"))
+            self.assertEqual(index_before["latest"], "2027-01-02")
+            self.assertEqual(len(index_before["dates"]), 9)
+            self.assertEqual(len(index_before["games"]), len(server.GAME_ORDER))
+
+            # Prune keeping 7 days inclusive of 2027-01-02 (keeps 2026-12-27 .. 2027-01-02)
+            removed = prune_history.prune_history(
+                data_dir, keep_days=7, today=date(2027, 1, 2)
+            )
+            self.assertEqual(removed, ["2026-12-25", "2026-12-26"])
+            index_after = json.loads((data_dir / "index.json").read_text(encoding="utf-8"))
+            self.assertEqual(len(index_after["dates"]), 7)
+            self.assertEqual(index_after["dates"][0], "2027-01-02")
+            self.assertEqual(index_after["dates"][-1], "2026-12-27")
 
 
 if __name__ == "__main__":
