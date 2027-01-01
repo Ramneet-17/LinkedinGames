@@ -78,8 +78,14 @@
         <div id="history-picker" class="history-picker hidden"></div>
 
         <!-- local -->
-        <button id="clear-cache-btn" class="btn btn-sm btn-quiet" type="button" title="Flush cached boards from server RAM">
-          Clear cache
+        <button id="clear-cache-btn" class="btn btn-sm btn-quiet header-icon-btn" type="button" aria-label="Clear cache" title="Flush cached boards from server RAM">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="3 6 5 6 21 6"/>
+            <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/>
+            <path d="M10 11v6M14 11v6"/>
+            <path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/>
+          </svg>
+          <span class="btn-label">Clear cache</span>
         </button>
         <!-- /local -->
 
@@ -88,8 +94,12 @@
         </button>
 
         <!-- local -->
-        <button id="fetch-all-btn" class="btn btn-primary" type="button">
-          Fetch all live
+        <button id="fetch-all-btn" class="btn btn-primary header-icon-btn" type="button" aria-label="Fetch all live" title="Fetch all live">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 12a9 9 0 1 1-2.64-6.36"/>
+            <polyline points="21 3 21 9 15 9"/>
+          </svg>
+          <span class="btn-label">Fetch all live</span>
         </button>
         <!-- /local -->
       </div>

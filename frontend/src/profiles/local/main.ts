@@ -157,8 +157,11 @@ async function solveCurrentInput() {
 
 async function fetchAllLive() {
   const btn = requireElement("#fetch-all-btn", HTMLButtonElement);
+  const label = btn.querySelector(".btn-label");
   btn.disabled = true;
-  btn.textContent = "Fetching...";
+  btn.classList.add("is-loading");
+  if (label) label.textContent = "Fetching...";
+  else btn.textContent = "Fetching...";
   const playable = playableGames();
   try {
     playable.forEach((g) => {
@@ -193,7 +196,9 @@ async function fetchAllLive() {
     );
   } finally {
     btn.disabled = false;
-    btn.textContent = "Fetch all live";
+    btn.classList.remove("is-loading");
+    if (label) label.textContent = "Fetch all live";
+    else btn.textContent = "Fetch all live";
   }
 }
 

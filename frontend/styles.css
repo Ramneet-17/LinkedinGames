@@ -1623,6 +1623,20 @@ body {
 
 /* --- Responsive (Tablet / Mobile) --- */
 
+.header-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.header-icon-btn svg {
+  flex-shrink: 0;
+}
+
+.header-icon-btn.is-loading svg {
+  animation: spin 0.8s linear infinite;
+}
+
 .menu-toggle-btn,
 .sidebar-close-btn,
 .sidebar-backdrop {
@@ -1673,6 +1687,16 @@ body {
     gap: 6px;
     flex-wrap: nowrap;
     flex-shrink: 0;
+  }
+  .header-icon-btn {
+    width: 34px;
+    height: 34px;
+    padding: 0;
+    justify-content: center;
+    border-radius: 8px;
+  }
+  .header-icon-btn .btn-label {
+    display: none;
   }
   .menu-toggle-btn,
   .sidebar-close-btn {
@@ -1783,11 +1807,6 @@ body {
 @media (max-width: 420px) {
   .brand-glyph {
     display: none;
-  }
-  #clear-cache-btn,
-  #fetch-all-btn {
-    padding: 6px 9px;
-    font-size: 12px;
   }
 }
 
