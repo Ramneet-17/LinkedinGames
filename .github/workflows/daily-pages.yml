@@ -14,34 +14,38 @@ on:
       - "scripts/desk.py"
       - "cli.py"
       - ".github/workflows/daily-pages.yml"
+      - ".github/actions/prepare-pages/**"
 
-permissions:
-  contents: write
-  pages: write
-  id-token: write
+permissions: {}
 
 concurrency:
   group: "pages-daily"
   cancel-in-progress: false
 
 jobs:
-  fetch-and-deploy:
+  prepare:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+    permissions:
+      contents: read
+    outputs:
+      base: ${{ steps.pages.outputs.base }}
+      changed: ${{ steps.pages.outputs.changed }}
     steps:
       - name: Checkout code (main)
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Checkout data branch (snapshots)
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           ref: snapshots
           path: _snapshots
 
       - name: Set up Python
-        uses: actions/setup-python@v7
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.11"
 
@@ -66,40 +70,60 @@ jobs:
         if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || !hashFiles('_snapshots/index.json')
         run: python -m scripts.build_snapshot --data-dir _snapshots --allow-empty
 
-      - name: Commit updated compact snapshot to snapshots branch
+      - name: Prepare artifacts
+        id: pages
+        uses: ./.github/actions/prepare-pages
+        with:
+          publish-unchanged: "true"
+
+  write:
+    needs: prepare
+    if: needs.prepare.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout the exact snapshot base
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.prepare.outputs.base }}
+
+      - name: Download snapshot patch
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: snapshot-changes
+          path: ${{ runner.temp }}/changes
+
+      - name: Commit snapshot data only
+        shell: bash
         run: |
-          cd _snapshots
+          git apply --cached "$RUNNER_TEMP/changes/snapshot.patch"
+          # Allow only regular JSON data files and their deletions.
+          git diff --cached --raw --no-renames > "$RUNNER_TEMP/changes.txt"
+          while read -r _ mode _ _ _ path; do
+            [[ "$mode" == 100644 || "$mode" == 000000 ]] || exit 1
+            [[ "$path" =~ ^(index\.json|history/[0-9]{4}-[0-9]{2}-[0-9]{2}\.json)$ ]] || exit 1
+          done < "$RUNNER_TEMP/changes.txt"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A
-          if ! git diff --cached --quiet; then
-            git commit -m "chore(snapshot): update daily puzzles ($(date -u +%Y-%m-%d))"
-            git push origin HEAD:snapshots
-          else
-            echo "Snapshot unchanged; nothing to commit."
-          fi
+          git commit -m "chore(snapshot): update daily puzzles ($(date -u +%Y-%m-%d))"
+          git push origin HEAD:refs/heads/snapshots
 
-      - name: Set up Node.js
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: "22"
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
-
-      - name: Install locked frontend dependencies
-        run: npm --prefix frontend ci --ignore-scripts
-
-      - name: Build read-only Pages site
-        run: python cli.py --profile static --build-only --data-dir _snapshots
-
-      - name: Configure GitHub Pages
-        uses: actions/configure-pages@v6
-
-      - name: Upload static site artifact
-        uses: actions/upload-pages-artifact@v5
-        with:
-          path: "dist/pages"
-
+  deploy:
+    needs: [prepare, write]
+    # Code-only pushes still publish when the snapshot writer was skipped.
+    if: >-
+      !cancelled() && needs.prepare.result == 'success' &&
+      (needs.write.result == 'success' ||
+       (needs.prepare.outputs.changed == 'false' && needs.write.result == 'skipped'))
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
       - name: Deploy to GitHub Pages
         id: deployment
-        uses: actions/deploy-pages@v5
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

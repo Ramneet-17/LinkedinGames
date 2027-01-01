@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import re
 import threading
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
@@ -25,6 +26,8 @@ from backend.services.solver_bridge import (
 from scripts.build_frontend import LOCAL
 
 MAX_BODY_BYTES = 512 * 1024
+LOCAL_BINDS = {"127.0.0.1": "127.0.0.1", "localhost": "127.0.0.1", "::1": "::1"}
+LOCAL_HOST = re.compile(r"(?:localhost|127\.0\.0\.1|\[::1\])(?::[0-9]{1,5})?", re.I | re.ASCII)
 
 
 def create_app(
@@ -54,7 +57,16 @@ def create_app(
         return len(_json.dumps(ram_cache, separators=(",", ":")).encode("utf-8"))
 
     @fastapi_app.middleware("http")
-    async def no_store_headers(request: Request, call_next: Callable[..., Any]) -> Any:
+    async def local_requests_only(request: Request, call_next: Callable[..., Any]) -> Any:
+        # Also protect the app when launched by an external ASGI server.
+        hosts = request.headers.getlist("host")
+        if (
+            not request.client
+            or request.client.host not in LOCAL_BINDS.values()
+            or len(hosts) != 1
+            or not LOCAL_HOST.fullmatch(hosts[0])
+        ):
+            return JSONResponse({"detail": "Local access only"}, status_code=403)
         response = await call_next(request)
         response.headers["Cache-Control"] = (
             "no-store, no-cache, must-revalidate, max-age=0"
@@ -232,17 +244,21 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(
         description="Run the Puzzle Desk FastAPI web UI (RAM-only session cache)."
     )
-    parser.add_argument("--host", default="127.0.0.1", help="Bind host (default: 127.0.0.1)")
+    parser.add_argument(
+        "--host", choices=LOCAL_BINDS, default="127.0.0.1", help="Loopback address only"
+    )
     parser.add_argument("--port", type=int, default=8000, help="Bind port (default: 8000)")
     args = parser.parse_args(argv)
 
-    print(f"Puzzle Desk (FastAPI) running at http://{args.host}:{args.port}")
-    print(f"API docs: http://{args.host}:{args.port}/docs")
+    host = LOCAL_BINDS[args.host]
+    address = f"[{host}]" if ":" in host else host
+    print(f"Puzzle Desk (FastAPI) running at http://{address}:{args.port}")
+    print(f"API docs: http://{address}:{args.port}/docs")
     print(
         "Mode: RAM-only session cache (zero disk persistence, zero cookies, "
         "Cache-Control: no-store)"
     )
-    uvicorn.run(app, host=args.host, port=args.port, log_level="warning")
+    uvicorn.run(app, host=host, port=args.port, proxy_headers=False, log_level="warning")
     return 0
 
 
