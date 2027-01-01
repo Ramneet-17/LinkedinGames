@@ -153,7 +153,10 @@ class TestWebServer(unittest.TestCase):
 
     def test_no_storage_apis_in_frontend(self):
         static_dir = server.STATIC_DIR
-        js_files = sorted(static_dir.rglob("*.js"))
+        js_files = sorted(
+            path for path in static_dir.rglob("*")
+            if path.suffix in {".js", ".ts"} and "node_modules" not in path.parts
+        )
         self.assertGreaterEqual(len(js_files), 8)
         for js_path in js_files:
             js = js_path.read_text(encoding="utf-8")
