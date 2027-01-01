@@ -1,7 +1,10 @@
+// @ts-check
 /* Shared UI primitives, SVG icons, and step-player controller for Puzzle Desk.
  * Zero persistence: NO localStorage, NO sessionStorage, NO cookies, NO IndexedDB.
  */
 
+/** @typedef {import("./src/types/api").GameInfo["id"]} GameId */
+/** @satisfies {Record<GameId, string>} */
 export const GAME_ACCENTS = {
   queens: "#6d4aff",
   zip: "#0066ff",
@@ -18,6 +21,7 @@ export const REGION_VARS = Array.from({ length: 12 }, (_, i) => `var(--reg-${i})
 
 export const WEND_PATH_VARS = Array.from({ length: 7 }, (_, i) => `var(--wend-p${i})`);
 
+/** @satisfies {Record<GameId, string>} */
 export const GAME_ICONS = {
   queens: `<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M3 18h18v2H3v-2zm0-3L5 6l4.5 4L12 4l2.5 6L19 6l2 9H3z"/></svg>`,
   zip: `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="2"/><path d="M8 6h6a2 2 0 0 1 2 2v4a2 2 0 0 0 2 2"/><circle cx="18" cy="18" r="2"/><path d="M6 8v8a2 2 0 0 0 2 2h8"/></svg>`,
@@ -45,23 +49,34 @@ export const PATCH_SHAPE_SVGS = {
 export const SUN_SVG = `<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>`;
 export const MOON_SVG = `<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>`;
 
+/** @param {GameId} gameId */
 export function accentFor(gameId) {
   return GAME_ACCENTS[gameId] || "#0a66c2";
 }
 
+/**
+ * @template {keyof HTMLElementTagNameMap} Tag
+ * @param {Tag} tag
+ * @param {import("./src/types/ui").ElementAttributes} [attrs]
+ * @param {(Node | null | undefined)[]} [children]
+ * @returns {HTMLElementTagNameMap[Tag]}
+ */
 export function el(tag, attrs = {}, children = []) {
   const node = document.createElement(tag);
-  for (const [key, val] of Object.entries(attrs)) {
-    if (key === "className") {
-      node.className = val;
-    } else if (key === "text") {
-      node.textContent = val;
-    } else if (key === "html") {
-      node.innerHTML = val;
-    } else if (key.startsWith("on") && typeof val === "function") {
-      node.addEventListener(key.slice(2).toLowerCase(), val);
-    } else if (typeof val === "boolean") {
-      if (val) node.setAttribute(key, "");
+  const { className, text, html, onClick, onKeydown, onMouseenter, onMouseleave, ...rest } = attrs;
+  if (className !== undefined) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  if (html !== undefined) node.innerHTML = html;
+  /** @type {HTMLElement} */
+  const target = node;
+  if (onClick) target.addEventListener("click", onClick);
+  if (onKeydown) target.addEventListener("keydown", onKeydown);
+  if (onMouseenter) target.addEventListener("mouseenter", onMouseenter);
+  if (onMouseleave) target.addEventListener("mouseleave", onMouseleave);
+  for (const [key, val] of Object.entries(rest)) {
+    if (val === undefined || /^on/i.test(key)) continue;
+    if (typeof val === "boolean" && !key.startsWith("aria-")) {
+      node.toggleAttribute(key, val);
     } else {
       node.setAttribute(key, String(val));
     }
@@ -75,6 +90,7 @@ export function el(tag, attrs = {}, children = []) {
 /**
  * Shared step-player controls (scrubber, prev/play/next/full, hint card)
  * reused by Tango, Queens, Mini Sudoku, and Sumbreak.
+ * @param {import("./src/types/ui").StepOptions} options
  */
 export function createStepController({
   maxStep,
@@ -126,6 +142,7 @@ export function createStepController({
     playBtn.textContent = step >= maxStep && replayLabel !== playLabel ? replayLabel : playLabel;
   }
 
+  /** @param {number} next */
   function goTo(next, { stop = true } = {}) {
     if (onBeforeStep) onBeforeStep();
     step = Math.max(0, Math.min(maxStep, next));
@@ -134,9 +151,13 @@ export function createStepController({
     onStepChange(step);
   }
 
+  /**
+   * @param {string | null} tag
+   * @param {string} text
+   */
   function setHint(tag, text) {
     if (!hintCard) return;
-    hintCard.innerHTML = "";
+    hintCard.replaceChildren();
     if (tag) {
       hintCard.appendChild(el("span", { className: "sudoku-hint-tag", text: tag }));
     }
@@ -156,7 +177,7 @@ export function createStepController({
     }
     playBtn.textContent = "Pause";
     if (onAdvancePlay) onAdvancePlay();
-    const id = setInterval(() => {
+    const id = window.setInterval(() => {
       if (step < maxStep) {
         if (onAdvancePlay) {
           onAdvancePlay();
@@ -208,6 +229,7 @@ export function createStepController({
     playBtn,
     nextBtn,
     getStep: () => step,
+    /** @param {number} next */
     setStepInternal: (next) => {
       step = Math.max(0, Math.min(maxStep, next));
       syncControls();
@@ -217,6 +239,7 @@ export function createStepController({
     togglePlay,
     setHint,
     syncControls,
+    /** @param {HTMLElement} container */
     mount(container) {
       if (maxStep > 0) {
         if (hintCard) container.appendChild(hintCard);
