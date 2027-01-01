@@ -44,7 +44,6 @@ tmp/
 temp/
 scratch/
 _snapshots/
-web/static/data/
 
 # Local image files
 *.png

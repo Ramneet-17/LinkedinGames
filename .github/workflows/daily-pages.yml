@@ -8,10 +8,10 @@ on:
   push:
     branches: ["main"]
     paths:
-      - "web/static/**"
-      - "web/build_snapshot.py"
-      - "web/build_static.py"
-      - "web/run.py"
+      - "frontend/**"
+      - "scripts/build_snapshot.py"
+      - "scripts/build_static.py"
+      - "cli.py"
       - ".github/workflows/daily-pages.yml"
 
 permissions:
@@ -63,7 +63,7 @@ jobs:
 
       - name: Fetch and solve today's puzzles into snapshots branch
         if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || !hashFiles('_snapshots/index.json')
-        run: python web/build_snapshot.py --data-dir _snapshots --allow-empty
+        run: python -m scripts.build_snapshot --data-dir _snapshots --allow-empty
 
       - name: Commit updated compact snapshot to snapshots branch
         run: |
@@ -79,7 +79,7 @@ jobs:
           fi
 
       - name: Build read-only Pages site
-        run: python web/run.py --profile static --build-only --data-dir _snapshots
+        run: python cli.py --profile static --build-only --data-dir _snapshots
 
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v6

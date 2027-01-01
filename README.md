@@ -36,7 +36,7 @@ Every solver runs independently with its own `verify_solution()` check, unit tes
 - **RAM-only session cache:** Solved puzzles live strictly in server process memory (live byte size shown in the header). Normal page refreshes keep them; **Clear cache**, hard refresh (`⌘⇧R` / `Ctrl+Shift+R`), or restarting the server flushes them completely.
 - **Incognito live fetch:** Classic views (**Queens**, **Zip**, **Mini Sudoku**, **Tango**) load via headless incognito Chrome with a throwaway `--user-data-dir`; newer SDUI views (**Patches**, **Wend**, **Sumbreak**) read the rendered guest board via local CDP.
 - **Verified answers:** Every solve independently verifies constraints and checks uniqueness where applicable.
-- **Modular, zero-build frontend:** Vanilla ES modules (`web/static/shared.js` + `web/static/renderers/*.js`) with full-width desktop layout, crisp dark/light contrast, keyboard navigation (`[`, `]`, `Esc`, `←`, `→`, `Space`), and one-click answer copy.
+- **Modular frontend:** Vanilla ES modules (`frontend/shared.js` + `frontend/renderers/*.js`) with full-width desktop layout, crisp dark/light contrast, keyboard navigation (`[`, `]`, `Esc`, `←`, `→`, `Space`), and one-click answer copy.
 
 ---
 
@@ -44,36 +44,18 @@ Every solver runs independently with its own `verify_solution()` check, unit tes
 
 ```text
 LinkedinGames/
-├── queens/                    # Queens solver, sample, tests, README
-├── zip/                       # Zip solver, samples, tests, README
-├── mini-sudoku/               # Mini Sudoku (6×6) solver, sample, tests, README
-├── patches/                   # Patches solver, sample, tests, README
-├── wend/                      # Wend solver, sample, tests, README
-├── sumbreak/                  # Sumbreak solver, sample, tests, README
-├── tango/                     # Tango solver, sample, tests, README
-├── web/
-│   ├── server.py              # FastAPI app, routes, middleware & RAM-only cache
-│   ├── solver_bridge.py       # In-memory bridge & logical hint step builders
-│   ├── fetchers.py            # Incognito Chrome DOM/CDP fetchers & parsers
-│   ├── build_snapshot.py      # Builds compact minified daily JSON + index.json
-│   ├── prune_history.py       # Prunes snapshots older than N days (default: 365)
-│   ├── fixtures/              # LinkedIn DOM/SDUI contract fixtures (7 games)
-│   ├── test_dom_contracts.py  # Selector & payload contract tests
-│   ├── test_server.py         # FastAPI TestClient, snapshot & privacy tests
-│   └── static/
-│       ├── index.html
-│       ├── styles.css
-│       ├── app.js             # Core UI controller (live FastAPI + static Pages modes)
-│       ├── shared.js          # Shared SVG icons, DOM helper & step controller
-│       ├── calendar.js        # Themed light/dark calendar date picker
-│       └── renderers/         # One ES module per game
-├── .github/workflows/
-│   ├── daily-pages.yml        # Daily incognito fetch → snapshots branch → Pages deploy
-│   └── prune-history.yml      # Daily cleanup keeping 365 days on snapshots branch
+├── solvers/           # Seven independent packages with examples and unit tests
+├── backend/
+│   ├── main.py        # FastAPI application, routes and in-memory cache
+│   ├── models/        # Request validation
+│   └── services/      # Puzzle fetching and solver integration
+├── frontend/          # Shared UI, local.js, snapshot.js and game renderers
+├── scripts/           # Snapshot generation, retention and Pages packaging
+├── tests/             # API, parser contracts, fixtures and profile integration
+├── cli.py             # Profile launcher
 ├── pyproject.toml
 ├── uv.lock
-├── .gitignore
-└── README.md
+└── .github/workflows/
 ```
 
 ---
@@ -91,7 +73,7 @@ Install [uv](https://docs.astral.sh/uv/), then run these commands from the repos
 
 ```bash
 uv sync --locked
-uv run --locked python web/run.py --profile local
+uv run --locked python cli.py --profile local
 ```
 
 Open `http://127.0.0.1:8000` (interactive OpenAPI docs at `http://127.0.0.1:8000/docs`).
@@ -101,13 +83,13 @@ Commit `pyproject.toml` and `uv.lock` together. Use `uv lock --check` to check c
 Run with auto-reload during development:
 
 ```bash
-uv run --locked uvicorn web.server:app --reload
+uv run --locked uvicorn backend.main:app --reload
 ```
 
 Custom host/port:
 
 ```bash
-uv run --locked python web/server.py --host 127.0.0.1 --port 8080
+uv run --locked python -m backend.main --host 127.0.0.1 --port 8080
 ```
 
 ### API Overview
@@ -129,17 +111,15 @@ uv run --locked python web/server.py --host 127.0.0.1 --port 8080
 Run all standalone solver suites, web API tests, and DOM contract tests:
 
 ```bash
-for dir in queens zip mini-sudoku patches wend sumbreak tango web; do
-  uv run --locked python -m unittest discover -s "$dir" -v
-done
+uv run --locked python -m unittest discover -v
 ```
 
 ## GitHub Actions & Static Pages (1-Year History)
 
 Two GitHub Actions keep the live site ([ramneet-17.github.io/LinkedinGames](https://ramneet-17.github.io/LinkedinGames/)) compact and up to date **without committing bot data to `main`**:
 
-1. **Daily fetch & publish (`.github/workflows/daily-pages.yml`, `01:15 UTC` daily):** Checks out `main` (code) and the dedicated orphan **`snapshots`** branch (data), installs `wamerican` if needed for Wend, runs `web/build_snapshot.py` in headless incognito Chrome, writes minified `history/YYYY-MM-DD.json` (~27 KB raw / ~3.9 KB gzipped per day), refreshes `index.json`, pushes **only to `snapshots`**, and deploys the read-only `dist/pages/` build to **GitHub Pages**.
-2. **Retention cleanup (`.github/workflows/prune-history.yml`, `02:30 UTC` daily):** Runs `web/prune_history.py --days 365` on `snapshots`, deletes any snapshot older than 1 year (365 days), refreshes `index.json`, and redeploys Pages when anything is removed.
+1. **Daily fetch & publish (`.github/workflows/daily-pages.yml`, `01:15 UTC` daily):** Checks out `main` (code) and the dedicated orphan **`snapshots`** branch (data), installs `wamerican` if needed for Wend, runs `scripts/build_snapshot.py` in headless incognito Chrome, writes minified `history/YYYY-MM-DD.json` (~27 KB raw / ~3.9 KB gzipped per day), refreshes `index.json`, pushes **only to `snapshots`**, and deploys the read-only `dist/pages/` build to **GitHub Pages**.
+2. **Retention cleanup (`.github/workflows/prune-history.yml`, `02:30 UTC` daily):** Runs `scripts/prune_history.py --days 365` on `snapshots`, deletes any snapshot older than 1 year (365 days), refreshes `index.json`, and redeploys Pages when anything is removed.
 
 Both workflows use the static profile. It packages only the viewer, shared rendering assets and snapshot data. The browser never probes the local API. The local profile uses FastAPI and reports connection failures without falling back to snapshots.
 
@@ -155,16 +135,16 @@ Run one command from the repository root after installing dependencies.
 
 | Command | Result |
 | --- | --- |
-| `uv run --locked python web/run.py --profile local` | Open http://127.0.0.1:8000 for live fetching, samples and manual solving. Choose **Sample** to load an editable example, change it and select **Solve input**. |
-| `uv run --locked python web/run.py --profile static` | Open http://127.0.0.1:8090 to preview read-only sample solutions. |
-| `uv run --locked python web/run.py --profile static --data-dir _snapshots --build-only` | Build Pages from an existing archive with `index.json` and `history/`. |
+| `uv run --locked python cli.py --profile local` | Open http://127.0.0.1:8000 for live fetching, samples and manual solving. Choose **Sample** to load an editable example, change it and select **Solve input**. |
+| `uv run --locked python cli.py --profile static` | Open http://127.0.0.1:8090 to preview read-only sample solutions. |
+| `uv run --locked python cli.py --profile static --data-dir _snapshots --build-only` | Build Pages from an existing archive with `index.json` and `history/`. |
 
 The static profile replaces `dist/pages/` on each build. Omit `--build-only` to preview a real archive. The calendar, solution playback and answer copying work without a solver API.
 
 Syntax-check all frontend ES modules (requires Node.js):
 
 ```bash
-for f in web/static/*.js web/static/renderers/*.js; do
+for f in frontend/*.js frontend/renderers/*.js; do
   node --input-type=module --check < "$f" || exit 1
 done
 ```
@@ -176,11 +156,11 @@ done
 Each solver folder contains a `README.md` with its exact input format and CLI usage:
 
 ```bash
-uv run --locked python queens/solver.py queens/sample.txt
-uv run --locked python zip/solver.py zip/sample.json
-uv run --locked python mini-sudoku/solver.py mini-sudoku/sample.txt
-uv run --locked python patches/solver.py patches/sample.txt
-uv run --locked python wend/solver.py wend/sample.txt
-uv run --locked python sumbreak/solver.py sumbreak/sample.txt
-uv run --locked python tango/solver.py tango/sample.json
+uv run --locked python solvers/queens/solver.py solvers/queens/sample.txt
+uv run --locked python solvers/zip/solver.py solvers/zip/sample.json
+uv run --locked python solvers/mini_sudoku/solver.py solvers/mini_sudoku/sample.txt
+uv run --locked python solvers/patches/solver.py solvers/patches/sample.txt
+uv run --locked python solvers/wend/solver.py solvers/wend/sample.txt
+uv run --locked python solvers/sumbreak/solver.py solvers/sumbreak/sample.txt
+uv run --locked python solvers/tango/solver.py solvers/tango/sample.json
 ```
