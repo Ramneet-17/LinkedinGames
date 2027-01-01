@@ -591,6 +591,95 @@ class TestWebServer(unittest.TestCase):
             year_idx = json.loads((year_dir / "index.json").read_text(encoding="utf-8"))
             self.assertEqual(len(year_idx["dates"]), 3)
 
+    def test_build_snapshot_retries_and_preserves_same_day_live_entries(self):
+        import tempfile
+        from scripts import build_snapshot
+
+        calls = {}
+
+        def flaky_fetcher(game_id: str):
+            calls[game_id] = calls.get(game_id, 0) + 1
+            if game_id == "mini-sudoku" and calls[game_id] == 1:
+                return {
+                    "ok": False,
+                    "status": "requires_browser",
+                    "message": "Expected 36 Mini Sudoku cells in rendered DOM, found 0.",
+                }
+            if game_id == "tango":
+                # Blocked / anti-bot responses must never be retried.
+                return {"ok": False, "status": "blocked", "message": "Verification required"}
+            if game_id == "wend":
+                return {"ok": False, "status": "network_error", "message": "Temporary timeout"}
+            return {
+                "ok": True,
+                "source": "linkedin_live",
+                "puzzle_text": "stub",
+                "result": {"game": game_id, "verified": True, "elapsed_ms": 1.0},
+            }
+
+        snap = build_snapshot.build_snapshot(fetcher=flaky_fetcher, date_str="2027-01-01")
+        self.assertEqual(calls["mini-sudoku"], 2)
+        self.assertIn("mini-sudoku", snap["entries"])
+        self.assertEqual(calls["tango"], 1)
+        self.assertEqual(calls["wend"], 2)
+        self.assertEqual(snap["errors"]["tango"]["status"], "blocked")
+        self.assertEqual(snap["errors"]["wend"]["status"], "network_error")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            data_dir = Path(tmp)
+            day_path = data_dir / "history" / "2027-01-01.json"
+
+            # Seed an earlier 2-entry live snapshot (one verified, one unverified).
+            initial = {
+                "date": "2027-01-01",
+                "generated_at": "2027-01-01T10:00:00Z",
+                "kind": "live",
+                "entries": {
+                    "mini-sudoku": {
+                        "source": "linkedin_live",
+                        "result": {"game": "mini-sudoku", "verified": True, "elapsed_ms": 0.5},
+                    },
+                    "wend": {
+                        "source": "linkedin_live",
+                        "result": {"game": "wend", "verified": False, "elapsed_ms": 1.0},
+                    },
+                },
+            }
+            build_snapshot.write_snapshot_to_history(data_dir, initial)
+
+            # Subsequent live run loses mini-sudoku & wend; only verified mini-sudoku is kept.
+            later = {
+                "date": "2027-01-01",
+                "generated_at": "2027-01-01T18:00:00Z",
+                "kind": "live",
+                "entries": {
+                    "queens": {
+                        "source": "linkedin_live",
+                        "result": {"game": "queens", "verified": True, "elapsed_ms": 0.2},
+                    },
+                },
+                "errors": {
+                    "mini-sudoku": {"status": "requires_browser", "message": "found 0"},
+                    "wend": {"status": "network_error", "message": "timeout"},
+                },
+            }
+            build_snapshot.write_snapshot_to_history(data_dir, later)
+            saved = json.loads(day_path.read_text(encoding="utf-8"))
+            self.assertIn("queens", saved["entries"])
+            self.assertIn("mini-sudoku", saved["entries"])
+            self.assertNotIn("wend", saved["entries"])
+            self.assertNotIn("mini-sudoku", saved.get("errors", {}))
+            self.assertIn("wend", saved["errors"])
+
+            # Sample snapshots must not be merged into live snapshots (or vice versa).
+            sample_snap = build_snapshot.build_snapshot(samples_only=True, date_str="2027-01-01")
+            build_snapshot.write_snapshot_to_history(data_dir, sample_snap)
+            after_sample = json.loads(day_path.read_text(encoding="utf-8"))
+            self.assertEqual(after_sample["kind"], "sample")
+            build_snapshot.write_snapshot_to_history(data_dir, later)
+            after_live = json.loads(day_path.read_text(encoding="utf-8"))
+            self.assertNotIn("mini-sudoku", after_live["entries"])
+
 
 if __name__ == "__main__":
     unittest.main()

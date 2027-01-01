@@ -13,9 +13,10 @@ from __future__ import annotations
 
 import argparse
 import json
+import time
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from backend.services.fetchers import fetch_linkedin_puzzle
 from backend.services.solver_bridge import (
@@ -56,17 +57,85 @@ def _compact_entry(source: str, result: Dict[str, Any], input_text: str) -> Dict
     return entry
 
 
+def _is_retryable_failure(status: str, message: str) -> bool:
+    """Retry transient network/error failures and empty rendered DOMs, never anti-bot gates."""
+    if status in {"error", "network_error"}:
+        return True
+    return status == "requires_browser" and "found 0" in message.lower()
+
+
+def _load_existing_snapshot(day_path: Path) -> Optional[Dict[str, Any]]:
+    if not day_path.is_file():
+        return None
+    try:
+        data = json.loads(day_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def _is_verified_entry(entry: Any) -> bool:
+    if not isinstance(entry, dict):
+        return False
+    result = entry.get("result")
+    return isinstance(result, dict) and result.get("verified") is True
+
+
+def _merge_same_day_live_entries(
+    snapshot: Dict[str, Any],
+    existing: Optional[Dict[str, Any]],
+) -> Tuple[Dict[str, Any], List[str]]:
+    """Carry forward verified entries from an earlier same-day live snapshot on failure."""
+    if (
+        not existing
+        or snapshot.get("kind") != "live"
+        or existing.get("kind") != "live"
+        or existing.get("date") != snapshot.get("date")
+    ):
+        return snapshot, []
+
+    existing_entries = existing.get("entries")
+    if not isinstance(existing_entries, dict):
+        return snapshot, []
+
+    merged_entries: Dict[str, Dict[str, Any]] = dict(snapshot.get("entries") or {})
+    merged_errors: Dict[str, Dict[str, str]] = dict(snapshot.get("errors") or {})
+    preserved: List[str] = []
+
+    for gid in PLAYABLE_GAME_ORDER:
+        if gid in merged_entries:
+            continue
+        prev = existing_entries.get(gid)
+        if _is_verified_entry(prev):
+            merged_entries[gid] = prev
+            merged_errors.pop(gid, None)
+            preserved.append(gid)
+
+    if not preserved:
+        return snapshot, []
+
+    merged: Dict[str, Any] = {**snapshot, "entries": merged_entries}
+    if merged_errors:
+        merged["errors"] = merged_errors
+    else:
+        merged.pop("errors", None)
+    return merged, preserved
+
+
 def build_snapshot(
     fetcher: Callable[[str], Dict[str, Any]] = fetch_linkedin_puzzle,
     *,
     samples_only: bool = False,
     date_str: Optional[str] = None,
+    retries: int = 1,
+    retry_delay: float = 0.0,
 ) -> Dict[str, Any]:
     """Build a single compact daily snapshot without crashing on individual failures."""
     now = datetime.now(timezone.utc)
     day = date_str or now.strftime("%Y-%m-%d")
     entries: Dict[str, Dict[str, Any]] = {}
     errors: Dict[str, Dict[str, str]] = {}
+    max_attempts = 1 + max(0, retries)
 
     for gid in PLAYABLE_GAME_ORDER:
         if samples_only:
@@ -78,26 +147,34 @@ def build_snapshot(
                 errors[gid] = {"status": "error", "message": str(exc)}
             continue
 
-        try:
-            outcome = fetcher(gid)
-        except Exception as exc:  # noqa: BLE001
-            errors[gid] = {"status": "error", "message": str(exc)}
-            continue
-        if outcome.get("ok") and outcome.get("result"):
-            entries[gid] = _compact_entry(
-                str(outcome.get("source", "linkedin_live")),
-                outcome["result"],
-                str(outcome.get("puzzle_text", "")),
-            )
-        else:
-            errors[gid] = {
-                "status": str(outcome.get("status", "unavailable")),
-                "message": str(
+        for attempt in range(max_attempts):
+            try:
+                outcome = fetcher(gid)
+            except Exception as exc:  # noqa: BLE001
+                status = "error"
+                message = str(exc)
+            else:
+                if outcome.get("ok") and outcome.get("result"):
+                    entries[gid] = _compact_entry(
+                        str(outcome.get("source", "linkedin_live")),
+                        outcome["result"],
+                        str(outcome.get("puzzle_text", "")),
+                    )
+                    break
+                status = str(outcome.get("status", "unavailable"))
+                message = str(
                     outcome.get("message")
                     or outcome.get("error")
                     or "Could not fetch today's puzzle."
-                ),
-            }
+                )
+
+            if attempt + 1 < max_attempts and _is_retryable_failure(status, message):
+                if retry_delay > 0:
+                    time.sleep(retry_delay)
+                continue
+
+            errors[gid] = {"status": status, "message": message}
+            break
 
     snapshot: Dict[str, Any] = {
         "date": day,
@@ -117,7 +194,8 @@ def write_snapshot_to_history(data_dir: Path, snapshot: Dict[str, Any]) -> Path:
 
     day = snapshot["date"]
     day_path = history_dir / f"{day}.json"
-    day_path.write_text(_dump_compact(snapshot), encoding="utf-8")
+    merged, _ = _merge_same_day_live_entries(snapshot, _load_existing_snapshot(day_path))
+    day_path.write_text(_dump_compact(merged), encoding="utf-8")
 
     refresh_index(data_dir)
     return day_path
@@ -179,22 +257,32 @@ def main(argv: Optional[List[str]] = None) -> int:
         parser.error("--date must be formatted as YYYY-MM-DD")
 
     data_dir = Path(args.data_dir)
-    snapshot = build_snapshot(samples_only=args.samples_only, date_str=args.date)
-    day_path = write_snapshot_to_history(data_dir, snapshot)
+    snapshot = build_snapshot(
+        samples_only=args.samples_only,
+        date_str=args.date,
+        retry_delay=2.0,
+    )
+    existing = _load_existing_snapshot(data_dir / "history" / f"{snapshot['date']}.json")
+    merged, preserved = _merge_same_day_live_entries(snapshot, existing)
+    preserved_set = set(preserved)
+    day_path = write_snapshot_to_history(data_dir, merged)
 
-    ok_count = len(snapshot["entries"])
+    ok_count = len(merged["entries"])
     total = len(PLAYABLE_GAME_ORDER)
     size_kb = day_path.stat().st_size / 1024
+    kept_note = f", {len(preserved)} kept from earlier" if preserved else ""
     print(
         f"Snapshot written to {day_path} ({size_kb:.1f} KB compact, "
-        f"{ok_count}/{total} solved, date={snapshot['date']})"
+        f"{ok_count}/{total} solved{kept_note}, date={merged['date']})"
     )
     for gid in PLAYABLE_GAME_ORDER:
-        if gid in snapshot["entries"]:
-            ms = snapshot["entries"][gid]["result"].get("elapsed_ms")
+        if gid in preserved_set:
+            print(f"  KEPT {gid}: carried forward earlier verified snapshot")
+        elif gid in merged["entries"]:
+            ms = merged["entries"][gid]["result"].get("elapsed_ms")
             print(f"  OK   {gid}: solved in {ms} ms")
         else:
-            err = snapshot.get("errors", {}).get(gid, {})
+            err = merged.get("errors", {}).get(gid, {})
             print(f"  FAIL {gid}: [{err.get('status')}] {err.get('message')}")
 
     if ok_count == 0 and not args.allow_empty:
