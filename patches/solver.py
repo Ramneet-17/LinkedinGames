@@ -42,14 +42,14 @@ SHAPE_CODES: Dict[str, str] = {
     "any": "A",
 }
 
-_TOKEN_RE = re.compile(r"^([+-]?\d+)([A-Za-z]*)$")
+_TOKEN_RE = re.compile(r"^([+-]?\d+|\?)?([A-Za-z]*)$")
 
 
 @dataclass(frozen=True)
 class Clue:
     row: int
     col: int
-    area: int
+    area: Optional[int] = None
     shape: str = "any"
 
 
@@ -136,18 +136,22 @@ def parse_token(token: str, row: int, col: int) -> Optional[Clue]:
         return None
 
     match = _TOKEN_RE.match(cleaned)
-    if not match:
+    if not match or (match.group(1) is None and not match.group(2)):
         raise ValueError(
             f"Invalid token {cleaned!r} at ({row + 1}, {col + 1}). "
-            "Expected '.', '0', '<area>', or '<area><S|W|T|A>'."
+            "Expected '.', '0', '<area>', '<area><S|W|T|A>', or '<S|W|T|A>'."
         )
 
-    area = int(match.group(1))
+    raw_area = match.group(1)
     suffix = match.group(2)
-    if area <= 0:
-        raise ValueError(
-            f"Clue area must be a positive integer at ({row + 1}, {col + 1}), got {cleaned!r}."
-        )
+    if raw_area is None or raw_area == "?":
+        area: Optional[int] = None
+    else:
+        area = int(raw_area)
+        if area <= 0:
+            raise ValueError(
+                f"Clue area must be a positive integer at ({row + 1}, {col + 1}), got {cleaned!r}."
+            )
 
     shape = "any" if not suffix else _normalize_shape(suffix, f"Cell ({row + 1}, {col + 1})")
     return Clue(row=row, col=col, area=area, shape=shape)
@@ -179,17 +183,17 @@ def _parse_json(text: str) -> Puzzle:
     for idx, item in enumerate(raw_clues):
         if not isinstance(item, dict):
             raise ValueError(f"Clue #{idx + 1} must be an object.")
-        for field in ("row", "col", "area"):
+        for field in ("row", "col"):
             if field not in item:
                 raise ValueError(f"Clue #{idx + 1} missing required field '{field}'.")
 
         r = item["row"]
         c = item["col"]
-        area = item["area"]
+        area = item.get("area", None)
         if not _is_int(r) or not _is_int(c):
             raise ValueError(f"Clue #{idx + 1} 'row' and 'col' must be integers.")
-        if not _is_int(area) or area <= 0:
-            raise ValueError(f"Clue #{idx + 1} 'area' must be a positive integer.")
+        if area is not None and (not _is_int(area) or area <= 0):
+            raise ValueError(f"Clue #{idx + 1} 'area' must be a positive integer or null.")
 
         shape = _normalize_shape(item.get("shape", "any"), f"Clue #{idx + 1}")
         clues.append(Clue(row=r, col=c, area=area, shape=shape))
@@ -260,6 +264,8 @@ def validate_puzzle(puzzle: Puzzle) -> None:
 
     seen_positions = set()
     total_area = 0
+    unknown_count = 0
+    min_unknown_area = 0
     for clue in puzzle.clues:
         if not _is_int(clue.row) or not _is_int(clue.col):
             raise ValueError(f"Clue coordinates must be integers, got ({clue.row!r}, {clue.col!r}).")
@@ -274,13 +280,26 @@ def validate_puzzle(puzzle: Puzzle) -> None:
             )
         seen_positions.add((clue.row, clue.col))
 
+        shape = _normalize_shape(clue.shape, f"Clue at ({clue.row + 1}, {clue.col + 1})")
+        if clue.area is None:
+            unknown_count += 1
+            min_unknown_area += 2 if shape in ("wide", "tall") else 1
+            if shape == "wide" and cols < 2:
+                raise ValueError(
+                    f"Wide clue at ({clue.row + 1}, {clue.col + 1}) cannot fit in {rows}x{cols} grid."
+                )
+            if shape == "tall" and rows < 2:
+                raise ValueError(
+                    f"Tall clue at ({clue.row + 1}, {clue.col + 1}) cannot fit in {rows}x{cols} grid."
+                )
+            continue
+
         if not _is_int(clue.area) or clue.area <= 0:
             raise ValueError(
                 f"Clue at ({clue.row + 1}, {clue.col + 1}) must have a positive integer area, "
                 f"got {clue.area!r}."
             )
 
-        shape = _normalize_shape(clue.shape, f"Clue at ({clue.row + 1}, {clue.col + 1})")
         dims = _valid_dimensions(clue.area, shape)
         if not dims:
             raise ValueError(
@@ -296,9 +315,15 @@ def validate_puzzle(puzzle: Puzzle) -> None:
         total_area += clue.area
 
     grid_area = rows * cols
-    if total_area != grid_area:
+    if unknown_count == 0:
+        if total_area != grid_area:
+            raise ValueError(
+                f"Sum of clue areas ({total_area}) does not equal grid area "
+                f"({rows}x{cols} = {grid_area})."
+            )
+    elif total_area + min_unknown_area > grid_area:
         raise ValueError(
-            f"Sum of clue areas ({total_area}) does not equal grid area "
+            f"Minimum total clue area ({total_area + min_unknown_area}) exceeds grid area "
             f"({rows}x{cols} = {grid_area})."
         )
 
@@ -327,10 +352,27 @@ def _build_exact_cover(
     clue_opts: List[List[int]] = [[] for _ in range(num_clues)]
     cell_opts: List[List[int]] = [[] for _ in range(total_cells)]
 
+    known_area = sum(cl.area for cl in puzzle.clues if cl.area is not None)
+    unknown_min_total = sum(
+        (2 if _normalize_shape(cl.shape) in ("wide", "tall") else 1)
+        for cl in puzzle.clues
+        if cl.area is None
+    )
+
     for ci, clue in enumerate(puzzle.clues):
         own_bit = 1 << (clue.row * cols + clue.col)
         shape = _normalize_shape(clue.shape)
-        dims = _valid_dimensions(clue.area, shape)
+        if clue.area is not None:
+            dims = _valid_dimensions(clue.area, shape)
+        else:
+            own_min = 2 if shape in ("wide", "tall") else 1
+            max_area = total_cells - known_area - (unknown_min_total - own_min)
+            dims = [
+                (h, w)
+                for h in range(1, rows + 1)
+                for w in range(1, cols + 1)
+                if h * w <= max_area and _matches_shape(h, w, shape)
+            ]
 
         for h, w in dims:
             if h > rows or w > cols:
@@ -525,10 +567,10 @@ def verify_solution(puzzle: Puzzle, solution: Sequence[Rect]) -> bool:
             return False
         used_clues.add(ci)
 
-        # Verify exact area and shape constraint.
+        # Verify exact area (when specified) and shape constraint.
         h = rect.r1 - rect.r0 + 1
         w = rect.c1 - rect.c0 + 1
-        if h * w != clue.area:
+        if clue.area is not None and h * w != clue.area:
             return False
         try:
             shape = _normalize_shape(clue.shape)
@@ -548,7 +590,8 @@ def _patch_labels(count: int) -> List[str]:
 
 
 def _format_clue_label(clue: Clue) -> str:
-    return f"{clue.area}{SHAPE_CODES[clue.shape]}"
+    area_str = str(clue.area) if clue.area is not None else "?"
+    return f"{area_str}{SHAPE_CODES[clue.shape]}"
 
 
 def format_rects(

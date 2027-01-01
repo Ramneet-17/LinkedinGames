@@ -264,6 +264,39 @@ class TestPatchesSolver(unittest.TestCase):
         rects_zero = format_rects(puzzle, sol, one_indexed=False)
         self.assertIn("[A] 2W @ (0, 0) -> r:0..0, c:0..1 (1x2)", rects_zero)
 
+    def test_unnumbered_shape_clues_live_7x7(self):
+        puzzle = parse_puzzle(
+            """
+            . . . . . . .
+            . . . . . 14A .
+            . W . . S . .
+            2A . . . . . T
+            . . 3A . . 12A .
+            . W . . . . .
+            . . . . . . .
+            """
+        )
+        sols = solve(puzzle, max_solutions=2)
+        self.assertEqual(len(sols), 1)
+        self.assertTrue(verify_solution(puzzle, sols[0]))
+        self.assertIn("?W", format_rects(puzzle, sols[0]))
+
+        json_puzzle = parse_puzzle(
+            """
+            {
+              "rows": 2,
+              "cols": 3,
+              "clues": [
+                {"row": 0, "col": 0, "area": null, "shape": "wide"},
+                {"row": 1, "col": 2, "area": 3, "shape": "wide"}
+              ]
+            }
+            """
+        )
+        j_sols = solve(json_puzzle, max_solutions=2)
+        self.assertEqual(len(j_sols), 1)
+        self.assertTrue(verify_solution(json_puzzle, j_sols[0]))
+
 
 if __name__ == "__main__":
     unittest.main()
