@@ -130,6 +130,7 @@ class TestWebServer(unittest.TestCase):
         routes = (
             "/",
             "/styles.css",
+            "/favicon.svg",
             "/app.js",
             "/shared.js",
             "/calendar.js",
