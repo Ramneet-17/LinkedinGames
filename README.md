@@ -106,6 +106,33 @@ uv run --locked python -m backend.main --host 127.0.0.1 --port 8080
 
 ---
 
+## Frontend development
+
+The Python launcher serves the existing JavaScript directly. For live frontend development, use Node.js 22.12+ and npm. Start FastAPI on port 8000 in one terminal.
+
+```bash
+uv run --locked python cli.py --profile local
+```
+
+In a second terminal, run the following from the repository root.
+
+```bash
+cd frontend
+npm ci
+npm run dev
+```
+
+Open http://127.0.0.1:5173. Vite proxies API and documentation requests to FastAPI. Keep FastAPI running when testing the local production bundle.
+
+```bash
+npm run build:local
+npm run preview
+```
+
+Open http://127.0.0.1:4173 to preview `dist/local/`. The build runs `npm run typecheck` first. Strict checks cover the Vite configuration and TypeScript files under `src/`. Existing JavaScript modules are still awaiting migration.
+
+The GitHub Pages workflow continues to package the read-only viewer in `dist/pages/` with Python. Only that directory is intended for publication.
+
 ## Running Tests
 
 Run all standalone solver suites, web API tests, and DOM contract tests:
