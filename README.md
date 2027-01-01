@@ -36,7 +36,7 @@ Every solver runs independently with its own `verify_solution()` check, unit tes
 - **RAM-only session cache:** Solved puzzles live strictly in server process memory (live byte size shown in the header). Normal page refreshes keep them; **Clear cache**, hard refresh (`⌘⇧R` / `Ctrl+Shift+R`), or restarting the server flushes them completely.
 - **Incognito live fetch:** Classic views (**Queens**, **Zip**, **Mini Sudoku**, **Tango**) load via headless incognito Chrome with a throwaway `--user-data-dir`; newer SDUI views (**Patches**, **Wend**, **Sumbreak**) read the rendered guest board via local CDP.
 - **Verified answers:** Every solve independently verifies constraints and checks uniqueness where applicable.
-- **Modular frontend:** Vanilla ES modules (`frontend/shared.js` + `frontend/renderers/*.js`) with full-width desktop layout, crisp dark/light contrast, keyboard navigation (`[`, `]`, `Esc`, `←`, `→`, `Space`), and one-click answer copy.
+- **Modular frontend:** Vite bundles native TypeScript profile entries and shared ES modules (`frontend/shared.js` + `frontend/renderers/*.js`) with full-width desktop layout, crisp dark/light contrast, keyboard navigation (`[`, `]`, `Esc`, `←`, `→`, `Space`), and one-click answer copy.
 
 ---
 
@@ -49,7 +49,7 @@ LinkedinGames/
 │   ├── main.py        # FastAPI application, routes and in-memory cache
 │   ├── models/        # Request validation
 │   └── services/      # Puzzle fetching and solver integration
-├── frontend/          # Shared UI, local.js, snapshot.js and game renderers
+├── frontend/          # Vite, TypeScript profiles, shared UI and renderers
 ├── scripts/           # Snapshot generation, retention and Pages packaging
 ├── tests/             # API, parser contracts, fixtures and profile integration
 ├── cli.py             # Profile launcher
@@ -63,6 +63,7 @@ LinkedinGames/
 ## Requirements
 
 - **uv** and **Python 3.11+**. The project selects Python 3.11 through `.python-version`.
+- **Node.js 22.12+ and npm** for the web UI. Standalone Python solvers do not require Node.
 - **Google Chrome** *(optional, required for incognito live fetching from LinkedIn)*
 
 ---
@@ -73,23 +74,25 @@ Install [uv](https://docs.astral.sh/uv/), then run these commands from the repos
 
 ```bash
 uv sync --locked
+npm --prefix frontend ci --ignore-scripts
 uv run --locked python cli.py --profile local
 ```
 
 Open `http://127.0.0.1:8000` (interactive OpenAPI docs at `http://127.0.0.1:8000/docs`).
 
-Commit `pyproject.toml` and `uv.lock` together. Use `uv lock --check` to check consistency and `uv sync --locked --no-dev` for a runtime-only installation. The Pages workflows use only the Python standard library for snapshot generation and packaging.
+Commit `pyproject.toml` and `uv.lock` together. Use `uv lock --check` to check consistency and `uv sync --locked --no-dev` for a runtime-only installation. Snapshot generation uses the Python standard library. Both Pages workflows install the locked npm dependencies and build the viewer with Vite.
 
-Run with auto-reload during development:
+The launcher builds the UI before serving it. When starting Uvicorn directly, first build the local UI.
 
 ```bash
+npm --prefix frontend run build:local
 uv run --locked uvicorn backend.main:app --reload
 ```
 
-Custom host/port:
+To change the local port, run
 
 ```bash
-uv run --locked python -m backend.main --host 127.0.0.1 --port 8080
+uv run --locked python cli.py --profile local --port 8080
 ```
 
 ### API Overview
@@ -108,7 +111,7 @@ uv run --locked python -m backend.main --host 127.0.0.1 --port 8080
 
 ## Frontend development
 
-The Python launcher serves the existing JavaScript directly. For live frontend development, use Node.js 22.12+ and npm. Start FastAPI on port 8000 in one terminal.
+Run the Quick Start setup first. Start FastAPI on port 8000 in one terminal.
 
 ```bash
 uv run --locked python cli.py --profile local
@@ -118,7 +121,6 @@ In a second terminal, run the following from the repository root.
 
 ```bash
 cd frontend
-npm ci
 npm run dev
 ```
 
@@ -129,13 +131,13 @@ npm run build:local
 npm run preview
 ```
 
-Open http://127.0.0.1:4173 to preview `dist/local/`. The build runs `npm run typecheck` first. Strict TypeScript checks cover the Vite configuration, all application modules, both profiles and the seven renderers. The browser modules use JavaScript with `checkJs` and TypeScript interfaces under `src/types/` so Python can still serve them directly.
+Open http://127.0.0.1:4173 to preview `dist/local/`. The build runs `npm run typecheck` first. Strict TypeScript checks cover the Vite configuration, all application modules, both profiles and the seven renderers. The entry points live in `src/profiles/{local,static}/main.ts`. Shared JavaScript modules still use `checkJs`.
 
-The GitHub Pages workflow continues to package the read-only viewer in `dist/pages/` with Python. Only that directory is intended for publication.
+Vite builds each profile into its own directory. FastAPI serves the compiled HTML and hashed assets in `dist/local/`. The static build excludes editor controls and the local entry before bundling. Use the static CLI below to include snapshot data in `dist/pages/`. Publish only that directory.
 
 ## Running Tests
 
-Run `npm --prefix frontend ci` first to include the TypeScript contract test. It checks the seven solvers, local API responses and snapshot formats against `frontend/src/types/`. Without Node and the frontend dependencies, Python skips that test.
+Install the frontend dependencies first to include the profile builds and the TypeScript contract test. It checks the seven solvers, local API responses and snapshot formats against `frontend/src/types/`. Without Node and the frontend dependencies, Python skips the frontend integration and type checks.
 
 Run all standalone solver suites, web API tests, and contract tests:
 
@@ -148,7 +150,7 @@ uv run --locked python -m unittest discover -v
 Two GitHub Actions keep the live site ([ramneet-17.github.io/LinkedinGames](https://ramneet-17.github.io/LinkedinGames/)) compact and up to date **without committing bot data to `main`**:
 
 1. **Daily fetch & publish (`.github/workflows/daily-pages.yml`, `01:15 UTC` daily):** Checks out `main` (code) and the dedicated orphan **`snapshots`** branch (data), installs `wamerican` if needed for Wend, runs `scripts/build_snapshot.py` in headless incognito Chrome, writes minified `history/YYYY-MM-DD.json` (~27 KB raw / ~3.9 KB gzipped per day), refreshes `index.json`, pushes **only to `snapshots`**, and deploys the read-only `dist/pages/` build to **GitHub Pages**.
-2. **Retention cleanup (`.github/workflows/prune-history.yml`, `02:30 UTC` daily):** Runs `scripts/prune_history.py --days 365` on `snapshots`, deletes any snapshot older than 1 year (365 days), refreshes `index.json`, and redeploys Pages when anything is removed.
+2. **Retention cleanup (`.github/workflows/prune-history.yml`, `02:30 UTC` daily):** Runs `python -m scripts.prune_history --days 365` on `snapshots`, deletes any snapshot older than 1 year (365 days), refreshes `index.json`, and redeploys Pages when anything is removed.
 
 Both workflows use the static profile. It packages only the viewer, shared rendering assets and snapshot data. The browser never probes the local API. The local profile uses FastAPI and reports connection failures without falling back to snapshots.
 
@@ -165,18 +167,13 @@ Run one command from the repository root after installing dependencies.
 | Command | Result |
 | --- | --- |
 | `uv run --locked python cli.py --profile local` | Open http://127.0.0.1:8000 for live fetching, samples and manual solving. Choose **Sample** to load an editable example, change it and select **Solve input**. |
+| `uv run --locked python cli.py --profile local --build-only` | Compile the local editor to `dist/local/` without starting FastAPI. |
 | `uv run --locked python cli.py --profile static` | Open http://127.0.0.1:8090 to preview read-only sample solutions. |
 | `uv run --locked python cli.py --profile static --data-dir _snapshots --build-only` | Build Pages from an existing archive with `index.json` and `history/`. |
 
 The static profile replaces `dist/pages/` on each build. Omit `--build-only` to preview a real archive. The calendar, solution playback and answer copying work without a solver API.
 
-Syntax-check all frontend ES modules (requires Node.js):
-
-```bash
-for f in frontend/*.js frontend/renderers/*.js; do
-  node --input-type=module --check < "$f" || exit 1
-done
-```
+Check all frontend modules with `npm --prefix frontend run typecheck`.
 
 ---
 

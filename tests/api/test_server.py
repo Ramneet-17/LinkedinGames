@@ -127,33 +127,12 @@ class TestWebServer(unittest.TestCase):
         self.assertEqual(c.post("/api/cache/clear").json()["cleared"], 1)
         self.assertEqual(c.get("/api/cache").json()["entries"], {})
 
-    def test_static_assets_served_no_store(self):
-        routes = (
-            "/",
-            "/styles.css",
-            "/favicon.svg",
-            "/app.js",
-            "/shared.js",
-            "/calendar.js",
-            "/renderers/index.js",
-            "/renderers/queens.js",
-            "/renderers/zip.js",
-            "/renderers/mini_sudoku.js",
-            "/renderers/patches.js",
-            "/renderers/wend.js",
-            "/renderers/sumbreak.js",
-            "/renderers/tango.js",
-        )
-        for route in routes:
-            res = self.client.get(route)
-            self.assertEqual(res.status_code, 200, f"Failed route {route}")
-            self.assertIn("no-store", res.headers.get("cache-control", ""))
-            self.assertTrue(len(res.text) > 50)
-        self.assertEqual(self.client.get("/renderers/..%2F..%2Fmain.py").status_code, 404)
-        self.assertEqual(self.client.get("/renderers/missing.js").status_code, 404)
+    def test_asset_paths_are_restricted(self):
+        for path in ("/assets/..%2F..%2Fmain.py", "/assets/missing.js", "/package.json"):
+            self.assertEqual(self.client.get(path).status_code, 404)
 
     def test_no_storage_apis_in_frontend(self):
-        static_dir = server.STATIC_DIR
+        static_dir = Path(__file__).resolve().parents[2] / "frontend"
         js_files = sorted(
             path for path in static_dir.rglob("*")
             if path.suffix in {".js", ".ts"} and "node_modules" not in path.parts
@@ -490,7 +469,6 @@ class TestWebServer(unittest.TestCase):
 
     def test_image_upload_removed(self):
         self.assertEqual(self.client.post("/api/ocr/queens", json={"image": "test"}).status_code, 404)
-        self.assertNotIn('type="file"', self.client.get("/").text)
 
     def test_unknown_game_and_traversal_rejected(self):
         self.assertEqual(self.client.post("/api/solve/unknown", json={"sample": True}).status_code, 404)

@@ -60,12 +60,12 @@
           </div>
         </div>
 
-        <span class="privacy-chip" title="Held only in server RAM — cleared on restart, hard refresh, or Clear cache. Zero files, cookies, or DB.">
+        <span class="privacy-chip" title="{{privacy}}">
           <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <rect x="4" y="11" width="16" height="10" rx="2"/>
             <path d="M8 11V7a4 4 0 0 1 8 0v4"/>
           </svg>
-          <span id="ram-usage-label">RAM only (0 B)</span>
+          <span id="ram-usage-label">{{storage}}</span>
         </span>
 
         <div id="history-picker" class="history-picker hidden"></div>
@@ -195,7 +195,7 @@
   </main>
 
   <footer class="footer">
-    <span id="footer-mode-label">FastAPI RAM-only server</span>
+    <span id="footer-mode-label">{{mode}}</span>
     <!-- local -->
     <span id="footer-docs-sep" class="footer-sep" aria-hidden="true">/</span>
     <a id="footer-docs-link" href="/docs" target="_blank" rel="noopener noreferrer">API docs</a>
@@ -212,6 +212,6 @@
     </p>
   </noscript>
 
-  <script type="module" src="./local.js"></script>
+  <script type="module" src="./src/profiles/local/main.ts"></script>
 </body>
 </html>

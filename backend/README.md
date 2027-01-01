@@ -4,6 +4,8 @@
 
 ## Run profiles
 
+From the repository root, run `uv sync --locked` and `npm --prefix frontend ci --ignore-scripts` with Node.js 22.12 or newer. Both profiles compile their TypeScript entry points through Vite before serving.
+
 Use `uv run --locked python cli.py --profile static` for a read-only preview at http://127.0.0.1:8090. It uses samples unless you supply an archive with `--data-dir`. Add `--build-only` to generate `dist/pages/` without serving it.
 
 ## Start the Local Server
@@ -15,15 +17,16 @@ uv run --locked python cli.py --profile local
 Or with auto-reload during development:
 
 ```bash
+npm --prefix frontend run build:local
 uv run --locked uvicorn backend.main:app --reload
 ```
 
 Open `http://127.0.0.1:8000` (interactive OpenAPI docs at `http://127.0.0.1:8000/docs`).
 
-Custom host/port:
+To change the port, run
 
 ```bash
-uv run --locked python -m backend.main --host 127.0.0.1 --port 8080
+uv run --locked python cli.py --profile local --port 8080
 ```
 
 ## Zero-Storage & Incognito Guarantee
@@ -48,6 +51,7 @@ All **7 playable games** fetch **live today's boards** inside a throwaway incogn
 - `backend/services/solver_bridge.py` — loads all 7 standalone solver modules in memory and builds step-by-step logical flows for **Queens**, **Mini Sudoku**, and **Tango**.
 - `backend/services/fetchers.py` — incognito Chrome DOM & CDP live fetchers and board parsers.
 - `tests/fixtures/` & `tests/contracts/test_dom_contracts.py` — DOM/SDUI contract fixtures and tests for all 7 playable games.
+- `frontend/src/profiles/` — local and static TypeScript entry points.
 - `frontend/` — `index.html`, `styles.css`, `app.js`, `shared.js` (shared icons & `createStepController`), and `renderers/*.js`.
 
 ## Visual Renderers
