@@ -29,10 +29,10 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: "3.11"
           cache: "pip"
@@ -40,12 +40,21 @@ jobs:
       - name: Install Python dependencies
         run: pip install -r requirements.txt
 
-      - name: Verify headless Chrome is available
+      - name: Ensure English dictionary and headless Chrome are available
         run: |
-          if ! command -v google-chrome >/dev/null 2>&1 && ! command -v chromium >/dev/null 2>&1; then
+          need_apt=0
+          if [ ! -f /usr/share/dict/words ]; then need_apt=1; fi
+          if ! command -v google-chrome >/dev/null 2>&1 && ! command -v chromium >/dev/null 2>&1; then need_apt=1; fi
+          if [ "$need_apt" -eq 1 ]; then
             sudo apt-get update
-            sudo apt-get install -y chromium-browser
+            if [ ! -f /usr/share/dict/words ]; then
+              sudo apt-get install -y wamerican
+            fi
+            if ! command -v google-chrome >/dev/null 2>&1 && ! command -v chromium >/dev/null 2>&1; then
+              sudo apt-get install -y chromium-browser
+            fi
           fi
+          ls -lh /usr/share/dict/words
           command -v google-chrome || command -v chromium || command -v chromium-browser
 
       - name: Fetch and solve today's puzzles (compact JSON + history)
@@ -68,13 +77,13 @@ jobs:
           fi
 
       - name: Configure GitHub Pages
-        uses: actions/configure-pages@v5
+        uses: actions/configure-pages@v6
 
       - name: Upload static site artifact
-        uses: actions/upload-pages-artifact@v3
+        uses: actions/upload-pages-artifact@v5
         with:
           path: "web/static"
 
       - name: Deploy to GitHub Pages
         id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5

@@ -82,7 +82,11 @@ def build_snapshot(
                 errors[gid] = {"status": "error", "message": str(exc)}
             continue
 
-        outcome = fetcher(gid)
+        try:
+            outcome = fetcher(gid)
+        except Exception as exc:  # noqa: BLE001
+            errors[gid] = {"status": "error", "message": str(exc)}
+            continue
         if outcome.get("ok") and outcome.get("result"):
             entries[gid] = _compact_entry(
                 str(outcome.get("source", "linkedin_live")),
