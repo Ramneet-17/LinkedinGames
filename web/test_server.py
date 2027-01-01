@@ -77,10 +77,12 @@ class TestWebServer(unittest.TestCase):
 
         c = TestClient(server.create_app(fetcher=counting_fetcher))
         self.assertEqual(c.get("/api/cache").json()["entries"], {})
+        self.assertEqual(c.get("/api/cache").json()["cache_bytes"], 0)
 
         # First fetch invokes fetcher and stores in RAM
         r1 = c.post("/api/fetch-and-solve/queens", json={})
         self.assertTrue(r1.json()["ok"])
+        self.assertGreater(r1.json()["cache_bytes"], 0)
         self.assertEqual(calls["count"], 1)
         self.assertIn("queens", c.get("/api/cache").json()["entries"])
 
@@ -99,6 +101,7 @@ class TestWebServer(unittest.TestCase):
         clr = c.delete("/api/cache")
         self.assertEqual(clr.status_code, 200)
         self.assertEqual(clr.json()["cleared"], 1)
+        self.assertEqual(clr.json()["cache_bytes"], 0)
         self.assertEqual(c.get("/api/cache").json()["entries"], {})
 
         # Also support POST /api/cache/clear (for sendBeacon on hard refresh)

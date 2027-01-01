@@ -80,6 +80,13 @@ def create_app(
     cache_lock = threading.Lock()
     ram_cache: Dict[str, Dict[str, Any]] = {}
 
+    def _cache_bytes_locked() -> int:
+        if not ram_cache:
+            return 0
+        import json as _json
+
+        return len(_json.dumps(ram_cache, separators=(",", ":")).encode("utf-8"))
+
     @fastapi_app.middleware("http")
     async def no_store_headers(request: Request, call_next: Callable[..., Any]) -> Any:
         response = await call_next(request)
@@ -113,10 +120,12 @@ def create_app(
     async def health_check() -> Dict[str, Any]:
         with cache_lock:
             cached_count = len(ram_cache)
+            used_bytes = _cache_bytes_locked()
         return {
             "ok": True,
             "storage": "ram_only",
             "cached_games": cached_count,
+            "cache_bytes": used_bytes,
             "games": len(GAME_ORDER),
         }
 
@@ -124,7 +133,13 @@ def create_app(
     async def get_cache() -> Dict[str, Any]:
         with cache_lock:
             entries = dict(ram_cache)
-        return {"ok": True, "storage": "ram_only", "entries": entries}
+            used_bytes = _cache_bytes_locked()
+        return {
+            "ok": True,
+            "storage": "ram_only",
+            "cache_bytes": used_bytes,
+            "entries": entries,
+        }
 
     @fastapi_app.delete("/api/cache")
     @fastapi_app.post("/api/cache/clear")
@@ -132,7 +147,7 @@ def create_app(
         with cache_lock:
             cleared = len(ram_cache)
             ram_cache.clear()
-        return {"ok": True, "cleared": cleared}
+        return {"ok": True, "cleared": cleared, "cache_bytes": 0}
 
     @fastapi_app.get("/api/games")
     async def list_games() -> Dict[str, Any]:
@@ -178,7 +193,8 @@ def create_app(
                     "result": result,
                     "inputText": text,
                 }
-            return {"ok": True, "source": source, "result": result}
+                used_bytes = _cache_bytes_locked()
+            return {"ok": True, "source": source, "result": result, "cache_bytes": used_bytes}
         except ValueError as exc:
             return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
 
@@ -189,11 +205,13 @@ def create_app(
         if not force:
             with cache_lock:
                 existing = ram_cache.get(game_id)
+                used_bytes = _cache_bytes_locked()
             if existing and existing.get("source") == "linkedin_live":
                 return {
                     "ok": True,
                     "source": "linkedin_live",
                     "cached": True,
+                    "cache_bytes": used_bytes,
                     "game": game_id,
                     "url": GAMES[game_id]["url"],
                     "puzzle_text": existing.get("inputText", ""),
@@ -207,6 +225,8 @@ def create_app(
                     "result": outcome["result"],
                     "inputText": outcome.get("puzzle_text", ""),
                 }
+                used_bytes = _cache_bytes_locked()
+            return {**outcome, "cache_bytes": used_bytes}
         return outcome
 
     @fastapi_app.post("/api/ocr/{game_id}")
@@ -223,6 +243,7 @@ def create_app(
             result = None
             auto_solved = False
             solve_error = None
+            used_bytes: Optional[int] = None
             try:
                 result = await run_in_threadpool(solve_game, game_id, extracted_text)
                 auto_solved = True
@@ -232,6 +253,7 @@ def create_app(
                         "result": result,
                         "inputText": extracted_text,
                     }
+                    used_bytes = _cache_bytes_locked()
             except ValueError as exc:
                 solve_error = str(exc)
             return {
@@ -243,6 +265,7 @@ def create_app(
                 "auto_solved": auto_solved,
                 "result": result,
                 "solve_error": solve_error,
+                "cache_bytes": used_bytes,
             }
         except ValueError as exc:
             return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)

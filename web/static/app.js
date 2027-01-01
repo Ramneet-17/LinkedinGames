@@ -131,6 +131,21 @@ function accentFor(gameId) {
   return GAME_ACCENTS[gameId] || "#101828";
 }
 
+function formatBytes(bytes) {
+  const n = Number(bytes) || 0;
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+  return `${(n / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+function updateRamUsage(bytes) {
+  const label = document.getElementById("ram-usage-label");
+  if (!label) return;
+  if (typeof bytes === "number" && Number.isFinite(bytes)) {
+    label.textContent = `RAM only (${formatBytes(bytes)})`;
+  }
+}
+
 function updateProgress() {
   const total = state.games.length || 6;
   const solvedCount = state.games.filter((g) => Boolean(state.solutions[g.id])).length;
@@ -441,6 +456,7 @@ async function openAndFetch(gameId, { force = false } = {}) {
     if (puzzleText && state.activeGameId === gameId) {
       document.getElementById("ws-input").value = puzzleText;
     }
+    if (typeof data.cache_bytes === "number") updateRamUsage(data.cache_bytes);
     setCardStatus(gameId, "ok", `Solved live in ${data.result.elapsed_ms} ms`);
     showNotice(null, "");
     if (state.activeGameId === gameId) {
@@ -476,6 +492,7 @@ async function openAndSolveSample(gameId) {
     result: data.result,
     inputText: sampleText,
   };
+  if (typeof data.cache_bytes === "number") updateRamUsage(data.cache_bytes);
   showNotice(null, "");
   setInspectorOpen(false);
   setCardStatus(gameId, "ok", `Sample solved in ${data.result.elapsed_ms} ms`);
@@ -502,6 +519,7 @@ async function solveCurrentInput() {
       result: data.result,
       inputText: text,
     };
+    if (typeof data.cache_bytes === "number") updateRamUsage(data.cache_bytes);
     showNotice(null, "");
     setCardStatus(gameId, "ok", `Solved in ${data.result.elapsed_ms} ms`);
     renderSolution(data.source, data.result);
@@ -547,6 +565,7 @@ async function handleScreenshotFile(file) {
         result: data.result,
         inputText: data.extracted_text || "",
       };
+      if (typeof data.cache_bytes === "number") updateRamUsage(data.cache_bytes);
       setCardStatus(gameId, "ok", `Screenshot solved in ${data.result.elapsed_ms} ms`);
       showNotice("ok", data.hint || "Screenshot read and solved in memory.");
       renderSolution("screenshot", data.result);
@@ -1667,6 +1686,7 @@ async function fetchAllSix() {
           const source = data.source || "linkedin_live";
           const puzzleText = data.puzzle_text || "";
           state.solutions[g.id] = { source, result: data.result, inputText: puzzleText };
+          if (typeof data.cache_bytes === "number") updateRamUsage(data.cache_bytes);
           setCardStatus(g.id, "ok", `Solved live in ${data.result.elapsed_ms} ms`);
           if (state.activeGameId === g.id) {
             if (puzzleText) document.getElementById("ws-input").value = puzzleText;
@@ -1695,7 +1715,8 @@ function closeStage() {
 }
 
 async function clearServerCache() {
-  await apiJson("/api/cache", { method: "DELETE" });
+  const { data } = await apiJson("/api/cache", { method: "DELETE" });
+  updateRamUsage(data && typeof data.cache_bytes === "number" ? data.cache_bytes : 0);
   state.solutions = {};
   state.cardStatus = {};
   if (state.activeGameId) {
@@ -1717,6 +1738,7 @@ async function init() {
     apiJson("/api/cache"),
   ]);
   state.games = gamesRes.data.games || [];
+  updateRamUsage(cacheRes.data && typeof cacheRes.data.cache_bytes === "number" ? cacheRes.data.cache_bytes : 0);
   const entries = (cacheRes.data && cacheRes.data.entries) || {};
   for (const [gid, entry] of Object.entries(entries)) {
     if (entry && entry.result) {
