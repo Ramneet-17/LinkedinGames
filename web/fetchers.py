@@ -347,10 +347,84 @@ def parse_mini_sudoku_dom(dom: str) -> str:
     return "\n".join(lines)
 
 
+class _TangoDOMParser(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__()
+        self._div_depth = 0
+        self._cur_idx: Optional[int] = None
+        self._cur_depth: Optional[int] = None
+        self._edge_dir: Optional[str] = None
+        self._edge_depth: Optional[int] = None
+        self.cells: Dict[int, str] = {}
+        self.edges: List[Dict[str, Any]] = []
+
+    def handle_starttag(self, tag: str, attrs: List[Tuple[str, Optional[str]]]) -> None:
+        d = {k: (v or "") for k, v in attrs}
+        cls = d.get("class", "").split()
+        if tag == "div":
+            self._div_depth += 1
+            if "lotka-cell" in cls and "data-cell-idx" in d:
+                self._cur_idx = int(d["data-cell-idx"])
+                self._cur_depth = self._div_depth
+                self.cells.setdefault(self._cur_idx, ".")
+            elif self._cur_idx is not None and "lotka-cell-edge" in cls:
+                if "lotka-cell-edge--right" in cls:
+                    self._edge_dir = "right"
+                elif "lotka-cell-edge--down" in cls:
+                    self._edge_dir = "down"
+                self._edge_depth = self._div_depth
+        elif tag == "svg" and self._cur_idx is not None:
+            aria = d.get("aria-label", "").strip().lower()
+            if self._edge_dir is not None:
+                if aria in ("equal", "cross"):
+                    r, c = divmod(self._cur_idx, 6)
+                    if self._edge_dir == "right" and c + 1 < 6:
+                        self.edges.append(
+                            {
+                                "a": [r, c],
+                                "b": [r, c + 1],
+                                "kind": "=" if aria == "equal" else "x",
+                            }
+                        )
+                    elif self._edge_dir == "down" and r + 1 < 6:
+                        self.edges.append(
+                            {
+                                "a": [r, c],
+                                "b": [r + 1, c],
+                                "kind": "=" if aria == "equal" else "x",
+                            }
+                        )
+            else:
+                if aria == "sun":
+                    self.cells[self._cur_idx] = "S"
+                elif aria == "moon":
+                    self.cells[self._cur_idx] = "M"
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag != "div":
+            return
+        if self._edge_dir is not None and self._div_depth == self._edge_depth:
+            self._edge_dir = None
+        if self._cur_idx is not None and self._div_depth == self._cur_depth:
+            self._cur_idx = None
+        self._div_depth -= 1
+
+
+def parse_tango_dom(dom: str) -> str:
+    """Extract the 6x6 Sun/Moon grid and '=' / 'x' edges from LinkedIn Tango guest DOM."""
+    parser = _TangoDOMParser()
+    parser.feed(dom)
+    if len(parser.cells) != 36:
+        raise ValueError(f"Expected 36 Tango cells in rendered DOM, found {len(parser.cells)}.")
+    grid = ["".join(parser.cells[r * 6 + c] for c in range(6)) for r in range(6)]
+    return json.dumps({"grid": grid, "edges": parser.edges})
+
+
 _DOM_PARSERS: Dict[str, Callable[[str], str]] = {
     "queens": parse_queens_dom,
     "zip": parse_zip_dom,
     "mini-sudoku": parse_mini_sudoku_dom,
+    "tango": parse_tango_dom,
 }
 
 

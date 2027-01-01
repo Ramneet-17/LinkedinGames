@@ -9,6 +9,9 @@ const GAME_ACCENTS = {
   patches: "#d97706",
   wend: "#dc4a2d",
   sumbreak: "#0284c7",
+  tango: "#e07a16",
+  pinpoint: "#4f46e5",
+  crossclimb: "#0f766e",
 };
 
 const REGION_VARS = Array.from({ length: 12 }, (_, i) => `var(--reg-${i})`);
@@ -22,7 +25,13 @@ const GAME_ICONS = {
   patches: `<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><rect x="3" y="3" width="9" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5" opacity=".72"/><rect x="14" y="10" width="7" height="11" rx="1.5" opacity=".9"/><rect x="3" y="14" width="9" height="7" rx="1.5" opacity=".62"/></svg>`,
   wend: `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7l3 10 3-7 3 7 3-10 4 4"/></svg>`,
   sumbreak: `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><rect x="3" y="3" width="8" height="8" rx="1.5"/><rect x="13" y="13" width="8" height="8" rx="1.5"/><path d="M7 5.5v3M5.5 7h3M15.5 17h3"/></svg>`,
+  tango: `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="3.2" fill="currentColor"/><path d="M19 14.5A4.2 4.2 0 1 1 13.8 9.8a3.2 3.2 0 0 0 5.2 4.7z" fill="currentColor"/></svg>`,
+  pinpoint: `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="0.8" fill="currentColor"/></svg>`,
+  crossclimb: `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M6 5h12M6 10h12M6 15h12M6 20h12"/><path d="M8 5v15M16 5v15" opacity="0.55"/></svg>`,
 };
+
+const TANGO_SUN_SVG = `<svg class="tango-icon tango-sun" viewBox="0 0 24 24" fill="currentColor" aria-label="Sun"><circle cx="12" cy="12" r="5.2"/><g stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 2.2v2.4M12 19.4v2.4M2.2 12h2.4M19.4 12h2.4M5.1 5.1l1.7 1.7M17.2 17.2l1.7 1.7M18.9 5.1l-1.7 1.7M6.8 17.2l-1.7 1.7"/></g></svg>`;
+const TANGO_MOON_SVG = `<svg class="tango-icon tango-moon" viewBox="0 0 24 24" fill="currentColor" aria-label="Moon"><path d="M20.2 14.7A8.4 8.4 0 0 1 9.3 3.8a8.5 8.5 0 1 0 10.9 10.9z"/></svg>`;
 
 const CROWN_SVG = `<svg class="queen-svg" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3.5 18.5h17v2h-17v-2zm-.7-9.6l4.6 3.7L12 5.4l4.6 7.2 4.6-3.7-1.9 8.1H4.7L2.8 8.9z"/><circle cx="12" cy="4.2" r="1.4"/><circle cx="2.7" cy="7.7" r="1.3"/><circle cx="21.3" cy="7.7" r="1.3"/></svg>`;
 
@@ -146,9 +155,14 @@ function updateRamUsage(bytes) {
   }
 }
 
+function playableGames() {
+  return state.games.filter((g) => !g.coming_soon);
+}
+
 function updateProgress() {
-  const total = state.games.length || 6;
-  const solvedCount = state.games.filter((g) => Boolean(state.solutions[g.id])).length;
+  const playable = playableGames();
+  const total = playable.length || 7;
+  const solvedCount = playable.filter((g) => Boolean(state.solutions[g.id])).length;
   document.getElementById("progress-label").textContent = `${solvedCount} of ${total} solved`;
   document.getElementById("progress-fill").style.width = `${Math.round(
     (solvedCount / total) * 100
@@ -166,7 +180,7 @@ function renderStageTabs() {
   const tabs = document.getElementById("stage-tabs");
   if (!tabs) return;
   tabs.innerHTML = "";
-  for (const game of state.games) {
+  for (const game of playableGames()) {
     const active = state.activeGameId === game.id;
     const solved = Boolean(state.solutions[game.id]);
     tabs.appendChild(
@@ -192,10 +206,45 @@ function renderGamesGrid() {
   const grid = document.getElementById("games-grid");
   grid.innerHTML = "";
   for (const game of state.games) {
+    const accent = accentFor(game.id);
+    if (game.coming_soon) {
+      const soonCard = el(
+        "article",
+        {
+          className: "game-card coming-soon",
+          style: `--card-accent:${accent}`,
+        },
+        [
+          el("div", { className: "card-top" }, [
+            el("div", {
+              className: "game-icon",
+              style: `background:${accent};opacity:0.7`,
+              html: GAME_ICONS[game.id] || "",
+            }),
+            el("div", { className: "card-meta" }, [
+              el("h3", { text: game.name }),
+              el("p", { text: game.tagline }),
+            ]),
+          ]),
+          el("div", { className: "card-foot" }, [
+            el("span", { className: "coming-soon-pill", text: "Coming soon" }),
+            el("a", {
+              className: "link-btn",
+              href: game.url,
+              target: "_blank",
+              rel: "noopener noreferrer",
+              text: "Play on LinkedIn",
+            }),
+          ]),
+        ]
+      );
+      grid.appendChild(soonCard);
+      continue;
+    }
+
     const isActive = state.activeGameId === game.id;
     const cached = state.solutions[game.id];
     const status = state.cardStatus[game.id];
-    const accent = accentFor(game.id);
 
     const statusKind = status ? status.kind : cached ? "ok" : "";
     const statusText = status
@@ -371,6 +420,11 @@ function formatAnswerForCopy(result) {
       )
       .join("\n");
   }
+  if (result.game === "tango") {
+    return result.solution
+      .map((row) => row.map((ch) => (ch === "S" ? "☀" : "☾")).join(" "))
+      .join("\n");
+  }
   return result.summary || "";
 }
 
@@ -423,10 +477,11 @@ function openStage(gameId, { focusInput = false, showCached = true } = {}) {
 }
 
 function stepStageGame(delta) {
-  if (!state.games.length) return;
-  const idx = state.games.findIndex((g) => g.id === state.activeGameId);
-  const nextIdx = idx === -1 ? 0 : (idx + delta + state.games.length) % state.games.length;
-  openStage(state.games[nextIdx].id, { showCached: true });
+  const list = playableGames();
+  if (!list.length) return;
+  const idx = list.findIndex((g) => g.id === state.activeGameId);
+  const nextIdx = idx === -1 ? 0 : (idx + delta + list.length) % list.length;
+  openStage(list[nextIdx].id, { showCached: true });
 }
 
 async function openAndFetch(gameId, { force = false } = {}) {
@@ -602,6 +657,188 @@ function renderSolution(source, result) {
   else if (result.game === "patches") renderPatches(container, result);
   else if (result.game === "wend") renderWend(container, result);
   else if (result.game === "sumbreak") renderSumbreak(container, result);
+  else if (result.game === "tango") renderTango(container, result);
+}
+
+/* --- Tango (Sun & Moon + = / × edges + logical hint flow) --- */
+
+function renderTango(container, data) {
+  const n = data.size;
+  const cellSize = window.innerWidth <= 600 ? 44 : Math.min(62, Math.floor(460 / n));
+  const steps = Array.isArray(data.steps) ? data.steps : [];
+  const maxStep = steps.length;
+  let currentStep = maxStep;
+
+  const frame = el("div", { className: "board-frame" });
+  const wrap = el("div", { className: "svg-board-wrap" });
+  const board = el("div", {
+    className: "board-grid",
+    style: `grid-template-columns: repeat(${n}, ${cellSize}px);`,
+  });
+  const cells = [];
+
+  for (let r = 0; r < n; r++) {
+    for (let c = 0; c < n; c++) {
+      const isClue = data.puzzle[r][c] !== ".";
+      const node = el("div", {
+        className: `board-cell tango-cell${isClue ? " clue" : ""}`,
+        style: `width:${cellSize}px;height:${cellSize}px;`,
+      });
+      cells.push({ r, c, node });
+      board.appendChild(node);
+    }
+  }
+
+  // Render '=' and '×' edge constraint badges cleanly on cell boundaries
+  const svgNS = "http://www.w3.org/2000/svg";
+  const wPx = n * cellSize;
+  const hPx = n * cellSize;
+  const svg = document.createElementNS(svgNS, "svg");
+  svg.setAttribute("class", "svg-overlay");
+  svg.style.zIndex = "5";
+  svg.setAttribute("width", String(wPx));
+  svg.setAttribute("height", String(hPx));
+  svg.setAttribute("viewBox", `0 0 ${wPx} ${hPx}`);
+
+  for (const edge of data.edges || []) {
+    const [r1, c1] = edge.a;
+    const [r2, c2] = edge.b;
+    const mx = ((c1 + c2 + 1) * cellSize) / 2;
+    const my = ((r1 + r2 + 1) * cellSize) / 2;
+    const rect = document.createElementNS(svgNS, "rect");
+    rect.setAttribute("x", String(mx - 10));
+    rect.setAttribute("y", String(my - 10));
+    rect.setAttribute("width", "20");
+    rect.setAttribute("height", "20");
+    rect.setAttribute("rx", "5");
+    rect.setAttribute("class", "tango-edge-badge");
+    svg.appendChild(rect);
+
+    const txt = document.createElementNS(svgNS, "text");
+    txt.setAttribute("x", String(mx));
+    txt.setAttribute("y", String(my + 0.5));
+    txt.setAttribute("class", "tango-edge-text");
+    txt.textContent = edge.kind === "=" ? "=" : "×";
+    svg.appendChild(txt);
+  }
+
+  const hintCard = el("div", { className: "sudoku-hint-card" });
+  const scrubber = el("input", {
+    className: "sb-scrubber",
+    type: "range",
+    min: "0",
+    max: String(maxStep),
+    value: String(currentStep),
+    "aria-label": "Tango hint step scrubber",
+  });
+  const prevBtn = el("button", { className: "btn btn-sm btn-quiet", type: "button", text: "Prev" });
+  const playBtn = el("button", { className: "btn btn-sm btn-primary", type: "button", text: "Play steps" });
+  const nextBtn = el("button", { className: "btn btn-sm btn-quiet", type: "button", text: "Next hint" });
+  const allBtn = el("button", { className: "btn btn-sm btn-quiet", type: "button", text: "Full grid" });
+  const counter = el("span", { className: "timing" });
+
+  function syncView() {
+    const boardState = data.puzzle.map((row) => row.slice());
+    for (let i = 0; i < currentStep && i < steps.length; i++) {
+      const s = steps[i];
+      boardState[s.row][s.col] = s.value;
+    }
+    const lastStep = currentStep > 0 && currentStep <= steps.length ? steps[currentStep - 1] : null;
+    const isStepping = currentStep < maxStep;
+
+    for (const item of cells) {
+      const val = boardState[item.r][item.c];
+      item.node.innerHTML =
+        val === "S" ? TANGO_SUN_SVG : val === "M" ? TANGO_MOON_SVG : "";
+      item.node.classList.remove("hint-target", "hint-unit");
+      if (lastStep && isStepping) {
+        if (lastStep.row === item.r && lastStep.col === item.c) {
+          item.node.classList.add("hint-target");
+        } else if (lastStep.scope === "row" && lastStep.scope_index === item.r) {
+          item.node.classList.add("hint-unit");
+        } else if (lastStep.scope === "col" && lastStep.scope_index === item.c) {
+          item.node.classList.add("hint-unit");
+        }
+      }
+    }
+
+    scrubber.value = String(currentStep);
+    counter.textContent = `${currentStep} / ${maxStep}`;
+    prevBtn.disabled = currentStep === 0;
+    nextBtn.disabled = currentStep === maxStep;
+
+    if (currentStep === 0) {
+      hintCard.textContent = "Starting clues. Click Next hint or Play steps to follow the logical order.";
+    } else if (lastStep) {
+      const kindMap = {
+        edge: "Edge rule",
+        no_three: "No 3 in a row",
+        quota: "Row / Col balance",
+        deduction: "Deduction",
+      };
+      hintCard.innerHTML = "";
+      hintCard.appendChild(
+        el("span", { className: "sudoku-hint-tag", text: kindMap[lastStep.kind] || "Step" })
+      );
+      hintCard.appendChild(document.createTextNode(lastStep.reason));
+    }
+  }
+
+  function stopPlay() {
+    stopSumbreakTimer();
+    playBtn.textContent = currentStep >= maxStep ? "Replay steps" : "Play steps";
+  }
+
+  scrubber.addEventListener("input", () => {
+    stopPlay();
+    currentStep = Number(scrubber.value);
+    syncView();
+  });
+  prevBtn.addEventListener("click", () => {
+    stopPlay();
+    if (currentStep > 0) currentStep--;
+    syncView();
+  });
+  nextBtn.addEventListener("click", () => {
+    stopPlay();
+    if (currentStep < maxStep) currentStep++;
+    syncView();
+  });
+  allBtn.addEventListener("click", () => {
+    stopPlay();
+    currentStep = maxStep;
+    syncView();
+  });
+  playBtn.addEventListener("click", () => {
+    if (state.sbTimer !== null) {
+      stopPlay();
+      return;
+    }
+    if (currentStep >= maxStep) currentStep = 0;
+    playBtn.textContent = "Pause";
+    syncView();
+    state.sbTimer = setInterval(() => {
+      if (currentStep < maxStep) {
+        currentStep++;
+        syncView();
+      } else {
+        stopPlay();
+      }
+    }, 820);
+  });
+
+  wrap.appendChild(board);
+  wrap.appendChild(svg);
+  frame.appendChild(wrap);
+  container.appendChild(frame);
+  if (maxStep > 0) {
+    container.appendChild(hintCard);
+    container.appendChild(scrubber);
+    container.appendChild(
+      el("div", { className: "board-toolbar" }, [prevBtn, playBtn, nextBtn, allBtn, counter])
+    );
+  }
+  syncView();
 }
 
 /* --- Queens (with logical placement order flow) --- */
@@ -1672,15 +1909,16 @@ async function fetchAllSix() {
   const btn = document.getElementById("fetch-all-btn");
   btn.disabled = true;
   btn.textContent = "Fetching...";
+  const playable = playableGames();
   try {
-    state.games.forEach((g) => {
+    playable.forEach((g) => {
       const cached = state.solutions[g.id];
       if (!cached || cached.source !== "linkedin_live") {
         setCardStatus(g.id, "", "Fetching from LinkedIn", true);
       }
     });
     await Promise.all(
-      state.games.map(async (g) => {
+      playable.map(async (g) => {
         const cached = state.solutions[g.id];
         if (cached && cached.source === "linkedin_live") {
           setCardStatus(g.id, "ok", `Solved live in ${cached.result.elapsed_ms} ms`);
@@ -1708,7 +1946,7 @@ async function fetchAllSix() {
     );
   } finally {
     btn.disabled = false;
-    btn.textContent = "Fetch all six";
+    btn.textContent = "Fetch all live";
   }
 }
 

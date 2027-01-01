@@ -44,7 +44,8 @@ class TestWebServer(unittest.TestCase):
         self.assertIn("no-store", res.headers.get("cache-control", ""))
         self.assertEqual(res.json()["ok"], True)
         self.assertEqual(res.json()["storage"], "ram_only")
-        self.assertEqual(res.json()["games"], 6)
+        self.assertEqual(res.json()["games"], 7)
+        self.assertEqual(res.json()["total_games"], 9)
 
         docs = self.client.get("/openapi.json")
         self.assertEqual(docs.status_code, 200)
@@ -59,7 +60,22 @@ class TestWebServer(unittest.TestCase):
         self.assertTrue(data["ok"])
         self.assertEqual(data["storage"], "ram_only")
         ids = [g["id"] for g in data["games"]]
-        self.assertEqual(ids, ["queens", "zip", "mini-sudoku", "patches", "wend", "sumbreak"])
+        self.assertEqual(
+            ids,
+            [
+                "queens",
+                "zip",
+                "mini-sudoku",
+                "patches",
+                "wend",
+                "sumbreak",
+                "tango",
+                "pinpoint",
+                "crossclimb",
+            ],
+        )
+        coming_soon = [g["id"] for g in data["games"] if g.get("coming_soon")]
+        self.assertEqual(coming_soon, ["pinpoint", "crossclimb"])
 
     def test_server_ram_cache_lifecycle_and_force_refetch(self):
         calls = {"count": 0}
@@ -128,8 +144,8 @@ class TestWebServer(unittest.TestCase):
         for forbidden in ("localStorage", "sessionStorage", "document.cookie", "indexedDB"):
             self.assertNotIn(forbidden, code)
 
-    def test_solve_all_six_samples_verified(self):
-        for gid in server.GAME_ORDER:
+    def test_solve_all_playable_samples_verified(self):
+        for gid in server.PLAYABLE_GAME_ORDER:
             res = self.client.post(f"/api/solve/{gid}", json={"sample": True})
             self.assertEqual(res.status_code, 200, f"Failed for {gid}: {res.text}")
             self.assertIn("no-store", res.headers.get("cache-control", ""))
@@ -144,6 +160,26 @@ class TestWebServer(unittest.TestCase):
             if gid == "queens":
                 self.assertEqual(len(data["result"]["steps"]), data["result"]["size"])
                 self.assertTrue(all(step.get("reason") for step in data["result"]["steps"]))
+            if gid == "tango":
+                empties = sum(1 for row in data["result"]["puzzle"] for v in row if v == ".")
+                self.assertEqual(len(data["result"]["steps"]), empties)
+                self.assertTrue(all(step.get("reason") for step in data["result"]["steps"]))
+
+    def test_coming_soon_games_guarded(self):
+        self.assertEqual(self.client.get("/api/sample/pinpoint").status_code, 501)
+        self.assertEqual(
+            self.client.post("/api/solve/crossclimb", json={"sample": True}).status_code, 501
+        )
+        self.assertEqual(
+            self.client.post(
+                "/api/ocr/pinpoint", json={"image": "data:image/png;base64,iVBORw0KGgo="}
+            ).status_code,
+            501,
+        )
+        res = self.client.post("/api/fetch-and-solve/pinpoint", json={})
+        self.assertEqual(res.status_code, 200)
+        self.assertFalse(res.json()["ok"])
+        self.assertEqual(res.json()["status"], "coming_soon")
 
     def test_solve_custom_input_and_invalid_input(self):
         res = self.client.post(
@@ -363,6 +399,66 @@ class TestWebServer(unittest.TestCase):
         self.assertEqual(res["source"], "linkedin_live")
         self.assertTrue(res["result"]["verified"])
         self.assertTrue(res["result"]["unique"])
+
+    def test_parse_tango_dom_and_live_fetch(self):
+        board = [
+            "SSM...",
+            "SMM...",
+            "M.....",
+            "M.....",
+            "......",
+            "......",
+        ]
+        # Real unique 6x6 board edges (down edges)
+        down_edges = {
+            (2, 5): "Cross",
+            (4, 3): "Cross",
+            (4, 4): "Cross",
+            (4, 5): "Equal",
+        }
+        cells = []
+        for r in range(6):
+            for c in range(6):
+                idx = r * 6 + c
+                ch = board[r][c]
+                label = "Sun" if ch == "S" else ("Moon" if ch == "M" else "Empty")
+                edge_html = ""
+                if (r, c) in down_edges:
+                    edge_html += (
+                        f'<div class="lotka-cell-edge lotka-cell-edge--down">'
+                        f'<svg aria-label="{down_edges[(r, c)]}"></svg></div>'
+                    )
+                cells.append(
+                    f'<div class="lotka-cell" data-cell-idx="{idx}">'
+                    f'<svg aria-label="{label}"></svg>{edge_html}</div>'
+                )
+        dom = f'<div class="lotka-grid">{"".join(cells)}</div>'
+        parsed = json.loads(server.parse_tango_dom(dom))
+        self.assertEqual(parsed["grid"], board)
+        self.assertEqual(len(parsed["edges"]), 4)
+        self.assertIn({"a": [2, 5], "b": [3, 5], "kind": "x"}, parsed["edges"])
+        self.assertIn({"a": [4, 5], "b": [5, 5], "kind": "="}, parsed["edges"])
+
+        res = server.fetch_linkedin_puzzle("tango", dom_fetcher=lambda _url: dom)
+        self.assertTrue(res["ok"], res)
+        self.assertEqual(res["source"], "linkedin_live")
+        self.assertTrue(res["result"]["verified"])
+        self.assertTrue(res["result"]["unique"])
+
+        # Also verify horizontal (right) edge parsing
+        r_cells = [
+            f'<div class="lotka-cell" data-cell-idx="{i}"><svg aria-label="Empty"></svg>'
+            + (
+                '<div class="lotka-cell-edge lotka-cell-edge--right">'
+                '<svg aria-label="Equal"></svg></div>'
+                if i == 0
+                else ""
+            )
+            + "</div>"
+            for i in range(36)
+        ]
+        r_parsed = json.loads(server.parse_tango_dom("".join(r_cells)))
+        self.assertEqual(r_parsed["edges"], [{"a": [0, 0], "b": [0, 1], "kind": "="}])
 
     def test_dom_parser_failure_returns_honest_error(self):
         res = server.fetch_linkedin_puzzle(

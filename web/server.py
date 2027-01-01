@@ -3,7 +3,7 @@
 
 Layout:
 - web/server.py         FastAPI app, middleware, and HTTP routes (this file)
-- web/solver_bridge.py  In-memory bridge to the six standalone solver modules
+- web/solver_bridge.py  In-memory bridge to the standalone solver modules
 - web/fetchers.py       Incognito Chrome DOM/CDP fetchers and board parsers
 - web/ocr.py            Local macOS Vision OCR + Pillow preprocessing
 - web/static/           Frontend HTML, CSS, and JS assets
@@ -34,6 +34,7 @@ from fetchers import (  # noqa: E402, F401
     fetch_sdui_game_data,
     parse_mini_sudoku_dom,
     parse_queens_dom,
+    parse_tango_dom,
     parse_zip_dom,
     sdui_patches_to_text,
     sdui_sumbreak_to_text,
@@ -43,6 +44,7 @@ from pydantic import BaseModel  # noqa: E402
 from solver_bridge import (  # noqa: E402, F401
     GAME_ORDER,
     GAMES,
+    PLAYABLE_GAME_ORDER,
     _read_sample_text,
     solve_game,
 )
@@ -71,7 +73,7 @@ def create_app(
         title="Puzzle Desk API",
         description=(
             "Stateless on disk, RAM-only session API for solving Queens, Zip, Mini Sudoku, "
-            "Patches, Wend, and Sumbreak using incognito guest fetches or local OCR."
+            "Patches, Wend, Sumbreak, and Tango using incognito guest fetches or local OCR."
         ),
         version="2.2.0",
     )
@@ -126,7 +128,8 @@ def create_app(
             "storage": "ram_only",
             "cached_games": cached_count,
             "cache_bytes": used_bytes,
-            "games": len(GAME_ORDER),
+            "games": len(PLAYABLE_GAME_ORDER),
+            "total_games": len(GAME_ORDER),
         }
 
     @fastapi_app.get("/api/cache")
@@ -159,6 +162,7 @@ def create_app(
                 "url": GAMES[gid]["url"],
                 "input_hint": GAMES[gid]["input_hint"],
                 "accent": GAMES[gid]["accent"],
+                "coming_soon": bool(GAMES[gid].get("coming_soon")),
             }
             for gid in GAME_ORDER
         ]
@@ -168,6 +172,11 @@ def create_app(
     async def get_sample(game_id: str) -> Any:
         if game_id not in GAMES:
             return JSONResponse({"ok": False, "error": "Unknown game."}, status_code=404)
+        if GAMES[game_id].get("coming_soon"):
+            return JSONResponse(
+                {"ok": False, "error": f"{GAMES[game_id]['name']} solver is coming soon."},
+                status_code=501,
+            )
         sample_text = await run_in_threadpool(_read_sample_text, game_id)
         return {"ok": True, "game": game_id, "input": sample_text}
 
@@ -175,6 +184,11 @@ def create_app(
     async def solve_endpoint(game_id: str, payload: SolveRequest) -> Any:
         if game_id not in GAMES:
             return JSONResponse({"ok": False, "error": "Unknown game."}, status_code=404)
+        if GAMES[game_id].get("coming_soon"):
+            return JSONResponse(
+                {"ok": False, "error": f"{GAMES[game_id]['name']} solver is coming soon."},
+                status_code=501,
+            )
         try:
             if payload.sample:
                 text = await run_in_threadpool(_read_sample_text, game_id)
@@ -202,6 +216,17 @@ def create_app(
     async def fetch_and_solve_endpoint(game_id: str, force: bool = False) -> Any:
         if game_id not in GAMES:
             return JSONResponse({"ok": False, "error": "Unknown game."}, status_code=404)
+        if GAMES[game_id].get("coming_soon"):
+            return JSONResponse(
+                {
+                    "ok": False,
+                    "status": "coming_soon",
+                    "game": game_id,
+                    "url": GAMES[game_id]["url"],
+                    "message": f"{GAMES[game_id]['name']} solver is coming soon.",
+                },
+                status_code=200,
+            )
         if not force:
             with cache_lock:
                 existing = ram_cache.get(game_id)
@@ -233,6 +258,11 @@ def create_app(
     async def ocr_endpoint(game_id: str, payload: OcrRequest) -> Any:
         if game_id not in GAMES:
             return JSONResponse({"ok": False, "error": "Unknown game."}, status_code=404)
+        if GAMES[game_id].get("coming_soon"):
+            return JSONResponse(
+                {"ok": False, "error": f"{GAMES[game_id]['name']} solver is coming soon."},
+                status_code=501,
+            )
         if len(payload.image.encode("utf-8")) > MAX_OCR_BODY_BYTES:
             return JSONResponse(
                 {"ok": False, "error": "Screenshot payload is too large."}, status_code=400

@@ -1,6 +1,6 @@
 # Puzzle Desk — LinkedIn Games Solvers
 
-FastAPI web app (**stateless, incognito, zero storage**) and standalone Python 3 solvers for six [LinkedIn daily games](https://www.linkedin.com/games).
+FastAPI web app (**incognito, RAM-only session cache, zero disk persistence**) and standalone Python 3 solvers for seven [LinkedIn daily games](https://www.linkedin.com/games) (with **Pinpoint** and **Crossclimb** listed as coming soon).
 
 ## Directory Structure
 
@@ -12,9 +12,10 @@ LinkedinGames/
 ├── patches/         # Patches (numbered + unnumbered shape clues) solver, tests, README
 ├── wend/            # Wend (letter-grid tiling) solver, sample, tests, README
 ├── sumbreak/        # Sumbreak (merge & wildcard optimizer) solver, sample, tests, README
+├── tango/           # Tango (Sun/Moon balance + edge constraints) solver, sample, tests, README
 ├── web/
-│   ├── server.py         # FastAPI app entrypoint & middleware
-│   ├── solver_bridge.py  # In-memory bridge to all 6 solvers (+ Sudoku hint trace)
+│   ├── server.py         # FastAPI app entrypoint, middleware & RAM-only session cache
+│   ├── solver_bridge.py  # In-memory bridge to all 7 solvers (+ Queens, Sudoku & Tango flows)
 │   ├── fetchers.py       # Incognito Chrome DOM & CDP fetchers/parsers
 │   ├── ocr.py            # Local macOS Vision OCR + Pillow preprocessing
 │   ├── ocr_vision.swift  # Native Swift Vision helper
@@ -43,7 +44,7 @@ Or run with auto-reload:
 ## Running Tests
 
 ```bash
-for dir in queens zip mini-sudoku patches wend sumbreak web; do
+for dir in queens zip mini-sudoku patches wend sumbreak tango web; do
   .venv/bin/python -m unittest discover -s "$dir" -v
 done
 ```

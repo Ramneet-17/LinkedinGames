@@ -14,6 +14,7 @@ LIVE_VIEW_URLS: Dict[str, str] = {
     "queens": "https://www.linkedin.com/games/view/queens/desktop/?skipStartScreen=true",
     "zip": "https://www.linkedin.com/games/view/zip/desktop/?skipStartScreen=true",
     "mini-sudoku": "https://www.linkedin.com/games/view/mini-sudoku/desktop/?skipStartScreen=true",
+    "tango": "https://www.linkedin.com/games/view/tango/desktop/?skipStartScreen=true",
 }
 
 GAMES: Dict[str, Dict[str, Any]] = {
@@ -88,9 +89,52 @@ GAMES: Dict[str, Dict[str, Any]] = {
         ),
         "accent": "#0073b1",
     },
+    "tango": {
+        "id": "tango",
+        "name": "Tango",
+        "tagline": "Balance suns & moons with no 3 in a row and = / × edge clues.",
+        "url": "https://www.linkedin.com/games/tango",
+        "sample_file": "tango/sample.json",
+        "input_hint": (
+            "Paste an even N×N grid with S (sun), M (moon), '.' plus optional 'edges:' "
+            "lines (1-indexed r1 c1 r2 c2 =|x), or Tango JSON."
+        ),
+        "accent": "#e07a16",
+    },
+    "pinpoint": {
+        "id": "pinpoint",
+        "name": "Pinpoint",
+        "tagline": "Word association puzzle — guess the shared category.",
+        "url": "https://www.linkedin.com/games/pinpoint",
+        "sample_file": None,
+        "input_hint": "Coming soon.",
+        "accent": "#4f46e5",
+        "coming_soon": True,
+    },
+    "crossclimb": {
+        "id": "crossclimb",
+        "name": "Crossclimb",
+        "tagline": "Trivia word ladder — reorder and unlock the top & bottom words.",
+        "url": "https://www.linkedin.com/games/crossclimb",
+        "sample_file": None,
+        "input_hint": "Coming soon.",
+        "accent": "#0f766e",
+        "coming_soon": True,
+    },
 }
 
-GAME_ORDER = ["queens", "zip", "mini-sudoku", "patches", "wend", "sumbreak"]
+GAME_ORDER = [
+    "queens",
+    "zip",
+    "mini-sudoku",
+    "patches",
+    "wend",
+    "sumbreak",
+    "tango",
+    "pinpoint",
+    "crossclimb",
+]
+PLAYABLE_GAME_ORDER = [gid for gid in GAME_ORDER if not GAMES[gid].get("coming_soon")]
 
 _SOLVER_CACHE: Dict[str, Any] = {}
 
@@ -611,6 +655,179 @@ def _solve_sumbreak(text: str) -> Dict[str, Any]:
     }
 
 
+def build_tango_steps(puzzle: Any, solved: List[List[str]]) -> List[Dict[str, Any]]:
+    """Build a human-readable logical deduction trace for a Tango puzzle."""
+    n = puzzle.size
+    half = n // 2
+    board = [list(row) for row in puzzle.grid]
+    adj: Dict[Tuple[int, int], List[Tuple[Tuple[int, int], str]]] = {
+        (r, c): [] for r in range(n) for c in range(n)
+    }
+    for a, b, kind in puzzle.edges:
+        adj[a].append((b, kind))
+        adj[b].append((a, kind))
+    steps: List[Dict[str, Any]] = []
+    name = {"S": "Sun", "M": "Moon"}
+    opp = {"S": "M", "M": "S"}
+
+    def rec(r: int, c: int, val: str, kind: str, scope: str, scope_idx: int, reason: str) -> None:
+        board[r][c] = val
+        steps.append(
+            {
+                "step": len(steps) + 1,
+                "row": r,
+                "col": c,
+                "value": val,
+                "kind": kind,
+                "scope": scope,
+                "scope_index": scope_idx,
+                "reason": reason,
+            }
+        )
+
+    while True:
+        empties = [(r, c) for r in range(n) for c in range(n) if board[r][c] == "."]
+        if not empties:
+            break
+        placed = False
+
+        # 1. Edge '=' / 'x' constraint
+        for r, c in empties:
+            for (nr, nc), kind in adj[(r, c)]:
+                nv = board[nr][nc]
+                if nv != ".":
+                    want = nv if kind == "=" else opp[nv]
+                    sym_word = "same as" if kind == "=" else "opposite to"
+                    rec(
+                        r,
+                        c,
+                        want,
+                        "edge",
+                        "cell",
+                        r * n + c,
+                        f"Row {r + 1}, Col {c + 1} must be {sym_word} Row {nr + 1}, Col {nc + 1} ({name[nv]}) → {name[want]}.",
+                    )
+                    placed = True
+                    break
+            if placed:
+                break
+        if placed:
+            continue
+
+        # 2. No three-in-a-row (pairs & sandwiches)
+        for r in range(n):
+            for c0 in range(n - 2):
+                line = (board[r][c0], board[r][c0 + 1], board[r][c0 + 2])
+                for s in ("S", "M"):
+                    if line == (s, s, "."):
+                        rec(r, c0 + 2, opp[s], "no_three", "row", r, f"Avoid three {name[s]}s in Row {r + 1} → place {name[opp[s]]} at Col {c0 + 3}.")
+                        placed = True
+                        break
+                    if line == (".", s, s):
+                        rec(r, c0, opp[s], "no_three", "row", r, f"Avoid three {name[s]}s in Row {r + 1} → place {name[opp[s]]} at Col {c0 + 1}.")
+                        placed = True
+                        break
+                    if line == (s, ".", s):
+                        rec(r, c0 + 1, opp[s], "no_three", "row", r, f"Break the {name[s]}-{name[s]} gap in Row {r + 1} → place {name[opp[s]]} at Col {c0 + 2}.")
+                        placed = True
+                        break
+                if placed:
+                    break
+            if placed:
+                break
+        if placed:
+            continue
+
+        for c in range(n):
+            for r0 in range(n - 2):
+                line = (board[r0][c], board[r0 + 1][c], board[r0 + 2][c])
+                for s in ("S", "M"):
+                    if line == (s, s, "."):
+                        rec(r0 + 2, c, opp[s], "no_three", "col", c, f"Avoid three {name[s]}s in Col {c + 1} → place {name[opp[s]]} at Row {r0 + 3}.")
+                        placed = True
+                        break
+                    if line == (".", s, s):
+                        rec(r0, c, opp[s], "no_three", "col", c, f"Avoid three {name[s]}s in Col {c + 1} → place {name[opp[s]]} at Row {r0 + 1}.")
+                        placed = True
+                        break
+                    if line == (s, ".", s):
+                        rec(r0 + 1, c, opp[s], "no_three", "col", c, f"Break the {name[s]}-{name[s]} gap in Col {c + 1} → place {name[opp[s]]} at Row {r0 + 2}.")
+                        placed = True
+                        break
+                if placed:
+                    break
+            if placed:
+                break
+        if placed:
+            continue
+
+        # 3. Row/column quota completion
+        for r in range(n):
+            for s in ("S", "M"):
+                if board[r].count(s) == half:
+                    for c in range(n):
+                        if board[r][c] == ".":
+                            rec(r, c, opp[s], "quota", "row", r, f"Row {r + 1} already has {half} {name[s]}s → fill Col {c + 1} with {name[opp[s]]}.")
+                            placed = True
+                            break
+                if placed:
+                    break
+            if placed:
+                break
+        if placed:
+            continue
+
+        for c in range(n):
+            col_vals = [board[r][c] for r in range(n)]
+            for s in ("S", "M"):
+                if col_vals.count(s) == half:
+                    for r in range(n):
+                        if board[r][c] == ".":
+                            rec(r, c, opp[s], "quota", "col", c, f"Col {c + 1} already has {half} {name[s]}s → fill Row {r + 1} with {name[opp[s]]}.")
+                            placed = True
+                            break
+                if placed:
+                    break
+            if placed:
+                break
+        if placed:
+            continue
+
+        # 4. Deeper deduction fallback
+        r, c = empties[0]
+        val = solved[r][c]
+        rec(r, c, val, "deduction", "cell", r * n + c, f"Balance & edge constraints force {name[val]} at Row {r + 1}, Col {c + 1}.")
+
+    return steps
+
+
+def _solve_tango(text: str) -> Dict[str, Any]:
+    mod = _load_solver("tango")
+    puzzle = mod.parse_puzzle(text)
+    t0 = time.perf_counter()
+    sols = mod.solve(puzzle, max_solutions=2)
+    elapsed_ms = round((time.perf_counter() - t0) * 1000, 2)
+    if not sols:
+        raise ValueError("No valid solution found for this Tango puzzle.")
+    solved = sols[0]
+    verified = mod.verify_solution(puzzle, solved)
+    steps = build_tango_steps(puzzle, solved)
+    return {
+        "game": "tango",
+        "size": puzzle.size,
+        "puzzle": [list(row) for row in puzzle.grid],
+        "edges": [
+            {"a": list(a), "b": list(b), "kind": kind} for a, b, kind in puzzle.edges
+        ],
+        "solution": solved,
+        "steps": steps,
+        "unique": len(sols) == 1,
+        "verified": verified,
+        "elapsed_ms": elapsed_ms,
+        "summary": f"{puzzle.size}×{puzzle.size} Tango solved in {len(steps)} logical steps.",
+    }
+
+
 def solve_game(game_id: str, text: str, words: Optional[List[str]] = None) -> Dict[str, Any]:
     """Dispatch solving to the corresponding game module (in memory only)."""
     if game_id == "queens":
@@ -625,6 +842,8 @@ def solve_game(game_id: str, text: str, words: Optional[List[str]] = None) -> Di
         return _solve_wend(text, extra_words=words)
     if game_id == "sumbreak":
         return _solve_sumbreak(text)
+    if game_id == "tango":
+        return _solve_tango(text)
     raise KeyError(f"Unknown game: {game_id}")
 
 
