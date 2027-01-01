@@ -129,7 +129,7 @@ npm run build:local
 npm run preview
 ```
 
-Open http://127.0.0.1:4173 to preview `dist/local/`. The build runs `npm run typecheck` first. Strict checks cover the Vite configuration and TypeScript files under `src/`. Existing JavaScript modules are still awaiting migration.
+Open http://127.0.0.1:4173 to preview `dist/local/`. The build runs `npm run typecheck` first. Strict checks cover the Vite configuration, TypeScript files under `src/` and the shared DOM and playback helpers in `shared.js`. The shared helpers use `@ts-check` so Python can still serve them directly.
 
 The GitHub Pages workflow continues to package the read-only viewer in `dist/pages/` with Python. Only that directory is intended for publication.
 
