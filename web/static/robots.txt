@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://ramneet-17.github.io/LinkedinGames/sitemap.xml
