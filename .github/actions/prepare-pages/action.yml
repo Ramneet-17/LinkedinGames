@@ -1,0 +1,59 @@
+name: Prepare snapshot changes and Pages
+description: Package the snapshot diff and build the site without repository write access.
+inputs:
+  publish-unchanged:
+    description: Build even when only the site code changed.
+    required: true
+outputs:
+  base:
+    description: Snapshot commit used for the build.
+    value: ${{ steps.diff.outputs.base }}
+  changed:
+    description: Whether a snapshot patch was uploaded.
+    value: ${{ steps.diff.outputs.changed }}
+runs:
+  using: composite
+  steps:
+    - name: Package snapshot changes
+      id: diff
+      shell: bash
+      working-directory: _snapshots
+      run: |
+        echo "base=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+        git add -A
+        git diff --cached --binary -- index.json history > "$RUNNER_TEMP/snapshot.patch"
+        if [[ -s "$RUNNER_TEMP/snapshot.patch" ]]; then
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+        else
+          echo "changed=false" >> "$GITHUB_OUTPUT"
+        fi
+
+    - name: Upload snapshot patch
+      if: steps.diff.outputs.changed == 'true'
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: snapshot-changes
+        path: ${{ runner.temp }}/snapshot.patch
+        if-no-files-found: error
+        retention-days: 1
+
+    - name: Set up Node.js
+      if: inputs.publish-unchanged == 'true' || steps.diff.outputs.changed == 'true'
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version: "22"
+        cache: npm
+        cache-dependency-path: frontend/package-lock.json
+
+    - name: Build read-only Pages site
+      if: inputs.publish-unchanged == 'true' || steps.diff.outputs.changed == 'true'
+      shell: bash
+      run: |
+        npm --prefix frontend ci --ignore-scripts
+        python cli.py --profile static --build-only --data-dir _snapshots
+
+    - name: Upload Pages site
+      if: inputs.publish-unchanged == 'true' || steps.diff.outputs.changed == 'true'
+      uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+      with:
+        path: dist/pages
