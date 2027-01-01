@@ -22,8 +22,14 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - name: Checkout repository
+      - name: Checkout code (main)
         uses: actions/checkout@v7
+
+      - name: Checkout data branch (snapshots)
+        uses: actions/checkout@v7
+        with:
+          ref: snapshots
+          path: _snapshots
 
       - name: Set up Python
         uses: actions/setup-python@v7
@@ -31,22 +37,31 @@ jobs:
           python-version: "3.11"
 
       - name: Delete snapshots older than 7 days and refresh index
-        run: python web/prune_history.py --data-dir web/static/data --days 7
+        run: python web/prune_history.py --data-dir _snapshots --days 7
 
-      - name: Commit pruned history if anything changed
+      - name: Commit pruned history to snapshots branch if changed
         id: commit_check
         run: |
+          cd _snapshots
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A web/static/data
+          git add -A
           if ! git diff --cached --quiet; then
-            git commit -m "chore(history): prune snapshots older than 7 days [skip ci]"
-            git push
+            git commit -m "chore(history): prune snapshots older than 7 days"
+            git push origin HEAD:snapshots
             echo "changed=true" >> "$GITHUB_OUTPUT"
           else
             echo "No expired snapshots found."
             echo "changed=false" >> "$GITHUB_OUTPUT"
           fi
+
+      - name: Stage snapshot data into static bundle
+        if: steps.commit_check.outputs.changed == 'true'
+        run: |
+          rm -rf web/static/data
+          mkdir -p web/static/data
+          cp -r _snapshots/index.json web/static/data/
+          cp -r _snapshots/history web/static/data/
 
       - name: Configure GitHub Pages
         if: steps.commit_check.outputs.changed == 'true'

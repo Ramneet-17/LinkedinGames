@@ -28,8 +28,14 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - name: Checkout repository
+      - name: Checkout code (main)
         uses: actions/checkout@v7
+
+      - name: Checkout data branch (snapshots)
+        uses: actions/checkout@v7
+        with:
+          ref: snapshots
+          path: _snapshots
 
       - name: Set up Python
         uses: actions/setup-python@v7
@@ -57,24 +63,29 @@ jobs:
           ls -lh /usr/share/dict/words
           command -v google-chrome || command -v chromium || command -v chromium-browser
 
-      - name: Fetch and solve today's puzzles (compact JSON + history)
-        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || !hashFiles('web/static/data/index.json')
-        run: python web/build_snapshot.py --data-dir web/static/data --allow-empty
+      - name: Fetch and solve today's puzzles into snapshots branch
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || !hashFiles('_snapshots/index.json')
+        run: python web/build_snapshot.py --data-dir _snapshots --allow-empty
 
-      - name: Commit updated compact snapshot to repository
-        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+      - name: Commit updated compact snapshot to snapshots branch
         run: |
-          if [ -d web/static/data ]; then
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add web/static/data
-            if ! git diff --cached --quiet; then
-              git commit -m "chore(snapshot): update daily puzzles ($(date -u +%Y-%m-%d)) [skip ci]"
-              git push
-            else
-              echo "Snapshot unchanged; nothing to commit."
-            fi
+          cd _snapshots
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if ! git diff --cached --quiet; then
+            git commit -m "chore(snapshot): update daily puzzles ($(date -u +%Y-%m-%d))"
+            git push origin HEAD:snapshots
+          else
+            echo "Snapshot unchanged; nothing to commit."
           fi
+
+      - name: Stage snapshot data into static bundle
+        run: |
+          rm -rf web/static/data
+          mkdir -p web/static/data
+          cp -r _snapshots/index.json web/static/data/
+          cp -r _snapshots/history web/static/data/
 
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v6
