@@ -46,14 +46,22 @@ All **6 games** fetch **live today's boards** inside a throwaway incognito headl
 - For **Patches**, numeric clues default to shape `A` (any) when icons aren't text — update any `S` (square), `W` (wide), or `T` (tall) clues if needed and click **Solve in Memory**.
 - For **Wend**, replace empty `.` tiles with `#` for dark blocked cells and verify the `lengths:` line before solving.
 
+## Directory Layout
+
+- `web/server.py` — FastAPI app entrypoint, middleware, and HTTP routes.
+- `web/solver_bridge.py` — loads all 6 standalone solver modules in memory and builds step-by-step logical flows for **Queens** and **Mini Sudoku**.
+- `web/fetchers.py` — incognito Chrome DOM & CDP live fetchers and board parsers.
+- `web/ocr.py` & `web/ocr_vision.swift` — local macOS Vision OCR + Pillow preprocessing.
+- `web/static/` — `index.html`, `styles.css`, and `app.js`.
+
 ## Visual Renderers
 
-- **Queens:** color-coded region grid with queen crowns and coordinates.
-- **Zip:** thick wall borders, waypoints, and continuous SVG path overlay.
-- **Mini Sudoku:** 6×6 grid with bold 2×3 box borders distinguishing clues from solved digits.
-- **Patches:** merged color-coded rectangles with area/shape clues (`S`, `W`, `T`, `A`) and legend.
-- **Wend:** letter grid with blocked cells, color-coded snaking SVG paths, and word list.
-- **Sumbreak:** interactive step-by-step board player showing every merge down to the final tile.
+- **Queens:** color-coded regions with custom crown SVGs, interactive attack-ring hover, `×` elimination marks, and **step-by-step logical placement order** (`Region single` / `Row single` / `Column single`).
+- **Zip:** thick rounded wall bars, start/end nodes, smooth 2.4s animated gradient path overlay, and `Replay path`.
+- **Mini Sudoku:** 6×6 grid with bold 2×3 box borders, digit highlighting, and **step-by-step logical hint flow** (`Naked single` / `Hidden single` with forcing unit highlight).
+- **Patches:** merged color-coded island rectangles with subtle inner cell-grid lines, SVG shape badges (`S`, `W`, `T`, `A`), and linked legend hover.
+- **Wend:** recessed blocked walls, high-contrast dark-mode letters & vivid snaking SVG paths with start dots, and interactive word focus.
+- **Sumbreak:** circular color-coded bubble tiles, crisp directional merge arrow, **slide-and-pop merge animation**, step scrubber, and keyboard controls (`←`/`→`/`Space`).
 
 ## Tests
 

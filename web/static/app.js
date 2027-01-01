@@ -13,15 +13,7 @@ const GAME_ACCENTS = {
 
 const REGION_VARS = Array.from({ length: 12 }, (_, i) => `var(--reg-${i})`);
 
-const PATH_PALETTE = [
-  "#0066ff",
-  "#0b8a5b",
-  "#dc4a2d",
-  "#6d4aff",
-  "#c26d06",
-  "#0e7490",
-  "#be123c",
-];
+const WEND_PATH_VARS = Array.from({ length: 7 }, (_, i) => `var(--wend-p${i})`);
 
 const GAME_ICONS = {
   queens: `<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M3 18h18v2H3v-2zm0-3L5 6l4.5 4L12 4l2.5 6L19 6l2 9H3z"/></svg>`,
@@ -590,10 +582,26 @@ function renderSolution(source, result) {
   else if (result.game === "sumbreak") renderSumbreak(container, result);
 }
 
-/* --- Queens --- */
+/* --- Queens (with logical placement order flow) --- */
 
 function renderQueens(container, data) {
   const n = data.size;
+  const steps = Array.isArray(data.steps) && data.steps.length
+    ? data.steps
+    : data.queens.map(([r, c], i) => ({
+        step: i + 1,
+        row: r,
+        col: c,
+        region: data.grid[r][c],
+        kind: "deduction",
+        scope: "region",
+        scope_label: data.grid[r][c],
+        reason: `Place queen at Row ${r + 1}, Col ${c + 1}.`,
+        eliminated: [],
+      }));
+  const maxStep = steps.length;
+  let currentStep = maxStep;
+
   const regionColors = {};
   let idx = 0;
   for (const row of data.grid) {
@@ -604,7 +612,6 @@ function renderQueens(container, data) {
       }
     }
   }
-  const queenSet = new Set(data.queens.map(([r, c]) => `${r},${c}`));
   let selectedQueen = null;
   let showX = false;
 
@@ -623,37 +630,104 @@ function renderQueens(container, data) {
         borders.push("border-top:2.5px solid var(--board-region-line)");
       if (c > 0 && data.grid[r][c - 1] !== label)
         borders.push("border-left:2.5px solid var(--board-region-line)");
-      const isQueen = queenSet.has(`${r},${c}`);
       const cell = el("div", {
-        className: `board-cell queen-cell${isQueen ? " is-queen" : ""}`,
+        className: "board-cell queen-cell",
         style: `background:${regionColors[label]};${borders.join(";")}`,
         title: `Row ${r + 1}, Column ${c + 1}`,
       });
-      if (isQueen) {
-        cell.appendChild(el("span", { className: "queen-halo", "aria-hidden": "true" }));
-        cell.insertAdjacentHTML("beforeend", CROWN_SVG);
-        cell.addEventListener("mouseenter", () => {
+      cell.addEventListener("mouseenter", () => {
+        if (cell.classList.contains("is-queen")) {
           selectedQueen = [r, c];
-          syncHighlight();
-        });
-        cell.addEventListener("mouseleave", () => {
+          syncView();
+        }
+      });
+      cell.addEventListener("mouseleave", () => {
+        if (selectedQueen && selectedQueen[0] === r && selectedQueen[1] === c) {
           selectedQueen = null;
-          syncHighlight();
-        });
-      } else {
-        const xMark = el("span", { className: "queen-x hidden", text: "×" });
-        cell.appendChild(xMark);
-      }
-      cells.push({ r, c, label, isQueen, node: cell });
+          syncView();
+        }
+      });
+      cells.push({ r, c, label, node: cell });
       board.appendChild(cell);
     }
   }
 
-  function syncHighlight() {
+  const hintCard = el("div", { className: "sudoku-hint-card" });
+  const scrubber = el("input", {
+    className: "sb-scrubber",
+    type: "range",
+    min: "0",
+    max: String(maxStep),
+    value: String(currentStep),
+    "aria-label": "Queens placement step scrubber",
+  });
+  const prevBtn = el("button", { className: "btn btn-sm btn-quiet", type: "button", text: "Prev" });
+  const playBtn = el("button", { className: "btn btn-sm btn-primary", type: "button", text: "Play steps" });
+  const nextBtn = el("button", { className: "btn btn-sm btn-quiet", type: "button", text: "Next queen" });
+  const allBtn = el("button", { className: "btn btn-sm btn-quiet", type: "button", text: "Full board" });
+  const counter = el("span", { className: "timing" });
+  const toggleBtn = el("button", {
+    className: "btn btn-sm btn-quiet",
+    type: "button",
+    text: "Show × marks",
+    onClick: () => {
+      showX = !showX;
+      toggleBtn.textContent = showX ? "Hide × marks" : "Show × marks";
+      syncView();
+    },
+  });
+
+  const coordChips = steps.map((s, i) => {
+    const chip = el("button", {
+      className: "chip interactive",
+      type: "button",
+      text: `${i + 1}. R${s.row + 1} C${s.col + 1}`,
+      onClick: () => {
+        stopPlay();
+        currentStep = i + 1;
+        syncView();
+      },
+      onMouseenter: () => {
+        if (i < currentStep) {
+          selectedQueen = [s.row, s.col];
+          syncView();
+        }
+      },
+      onMouseleave: () => {
+        selectedQueen = null;
+        syncView();
+      },
+    });
+    return chip;
+  });
+
+  function syncView() {
+    const placed = new Set();
+    const elimSet = new Set();
+    for (let i = 0; i < currentStep; i++) {
+      const s = steps[i];
+      placed.add(`${s.row},${s.col}`);
+      for (const [er, ec] of s.eliminated || []) elimSet.add(`${er},${ec}`);
+    }
+    const lastStep = currentStep > 0 ? steps[currentStep - 1] : null;
+    const isStepping = currentStep < maxStep;
+
     for (const item of cells) {
-      item.node.classList.remove("attacked", "selected", "dimmed");
-      const x = item.node.querySelector(".queen-x");
-      if (x) x.classList.toggle("hidden", !showX);
+      const key = `${item.r},${item.c}`;
+      const isQueen = placed.has(key);
+      const isLast = lastStep && lastStep.row === item.r && lastStep.col === item.c;
+      item.node.innerHTML = "";
+      item.node.classList.remove("is-queen", "attacked", "selected", "hint-target");
+
+      if (isQueen) {
+        item.node.classList.add("is-queen");
+        if (isLast && isStepping) item.node.classList.add("hint-target");
+        item.node.appendChild(el("span", { className: "queen-halo", "aria-hidden": "true" }));
+        item.node.insertAdjacentHTML("beforeend", CROWN_SVG);
+      } else if (showX || (isStepping && elimSet.has(key))) {
+        item.node.appendChild(el("span", { className: "queen-x", text: "×" }));
+      }
+
       if (selectedQueen) {
         const [qr, qc] = selectedQueen;
         if (item.r === qr && item.c === qc) {
@@ -668,41 +742,91 @@ function renderQueens(container, data) {
         }
       }
     }
+
+    coordChips.forEach((chip, i) => {
+      chip.classList.toggle("active", i + 1 === currentStep);
+      chip.style.opacity = i + 1 <= currentStep ? "1" : "0.45";
+    });
+
+    scrubber.value = String(currentStep);
+    counter.textContent = `${currentStep} / ${maxStep}`;
+    prevBtn.disabled = currentStep === 0;
+    nextBtn.disabled = currentStep === maxStep;
+
+    if (currentStep === 0) {
+      hintCard.textContent = "Empty board. Click Next queen or Play steps to follow the logical placement order.";
+    } else if (lastStep) {
+      const kindMap = {
+        region_single: "Region single",
+        row_single: "Row single",
+        col_single: "Column single",
+        deduction: "Deduction",
+      };
+      hintCard.innerHTML = "";
+      hintCard.appendChild(
+        el("span", { className: "sudoku-hint-tag", text: kindMap[lastStep.kind] || "Step" })
+      );
+      hintCard.appendChild(document.createTextNode(lastStep.reason));
+    }
   }
 
-  frame.appendChild(board);
+  function stopPlay() {
+    stopSumbreakTimer();
+    playBtn.textContent = currentStep >= maxStep ? "Replay steps" : "Play steps";
+  }
 
-  const toggleBtn = el("button", {
-    className: "btn btn-sm btn-quiet",
-    type: "button",
-    text: "Show × marks",
-    onClick: () => {
-      showX = !showX;
-      toggleBtn.textContent = showX ? "Hide × marks" : "Show × marks";
-      syncHighlight();
-    },
+  scrubber.addEventListener("input", () => {
+    stopPlay();
+    selectedQueen = null;
+    currentStep = Number(scrubber.value);
+    syncView();
+  });
+  prevBtn.addEventListener("click", () => {
+    stopPlay();
+    selectedQueen = null;
+    if (currentStep > 0) currentStep--;
+    syncView();
+  });
+  nextBtn.addEventListener("click", () => {
+    stopPlay();
+    selectedQueen = null;
+    if (currentStep < maxStep) currentStep++;
+    syncView();
+  });
+  allBtn.addEventListener("click", () => {
+    stopPlay();
+    selectedQueen = null;
+    currentStep = maxStep;
+    syncView();
+  });
+  playBtn.addEventListener("click", () => {
+    if (state.sbTimer !== null) {
+      stopPlay();
+      return;
+    }
+    selectedQueen = null;
+    if (currentStep >= maxStep) currentStep = 0;
+    playBtn.textContent = "Pause";
+    syncView();
+    state.sbTimer = setInterval(() => {
+      if (currentStep < maxStep) {
+        currentStep++;
+        syncView();
+      } else {
+        stopPlay();
+      }
+    }, 950);
   });
 
-  const coords = el(
-    "div",
-    { className: "chip-list" },
-    data.queens.map(([r, c]) => {
-      const chip = el("span", { className: "chip interactive", text: `R${r + 1} C${c + 1}` });
-      chip.addEventListener("mouseenter", () => {
-        selectedQueen = [r, c];
-        syncHighlight();
-      });
-      chip.addEventListener("mouseleave", () => {
-        selectedQueen = null;
-        syncHighlight();
-      });
-      return chip;
-    })
-  );
-
+  frame.appendChild(board);
   container.appendChild(frame);
-  container.appendChild(el("div", { className: "board-toolbar" }, [toggleBtn]));
-  container.appendChild(coords);
+  container.appendChild(hintCard);
+  container.appendChild(scrubber);
+  container.appendChild(
+    el("div", { className: "board-toolbar" }, [prevBtn, playBtn, nextBtn, allBtn, toggleBtn, counter])
+  );
+  container.appendChild(el("div", { className: "chip-list" }, coordChips));
+  syncView();
 }
 
 /* --- Zip --- */
@@ -786,7 +910,7 @@ function renderZip(container, data) {
   ribbon.setAttribute("stroke-width", String(Math.max(10, cellSize * 0.34)));
   ribbon.setAttribute("stroke-linecap", "round");
   ribbon.setAttribute("stroke-linejoin", "round");
-  ribbon.setAttribute("class", "path-draw");
+  ribbon.setAttribute("class", "zip-path-draw");
   ribbon.style.strokeDasharray = String(totalLen);
   ribbon.style.setProperty("--path-len", String(totalLen));
   svg.appendChild(ribbon);
@@ -822,9 +946,9 @@ function renderZip(container, data) {
     type: "button",
     text: "Replay path",
     onClick: () => {
-      ribbon.classList.remove("path-draw");
+      ribbon.classList.remove("zip-path-draw");
       void ribbon.getBoundingClientRect();
-      ribbon.classList.add("path-draw");
+      ribbon.classList.add("zip-path-draw");
     },
   });
 
@@ -832,9 +956,12 @@ function renderZip(container, data) {
   container.appendChild(el("div", { className: "board-toolbar" }, [replayBtn]));
 }
 
-/* --- Mini Sudoku --- */
+/* --- Mini Sudoku (with LinkedIn-style step-by-step hints) --- */
 
 function renderMiniSudoku(container, data) {
+  const steps = Array.isArray(data.steps) ? data.steps : [];
+  const maxStep = steps.length;
+  let currentStep = maxStep; // Default to solved view, or scrub/play step-by-step!
   let activeDigit = null;
   let activeCell = null;
 
@@ -847,7 +974,6 @@ function renderMiniSudoku(container, data) {
 
   for (let r = 0; r < 6; r++) {
     for (let c = 0; c < 6; c++) {
-      const val = data.solution[r][c];
       const isClue = data.puzzle[r][c] !== 0;
       const classes = [
         "board-cell",
@@ -858,21 +984,38 @@ function renderMiniSudoku(container, data) {
       ]
         .filter(Boolean)
         .join(" ");
-      const node = el("div", { className: classes, text: String(val) });
+      const node = el("div", { className: classes });
       node.addEventListener("click", () => {
-        if (activeDigit === val && activeCell && activeCell[0] === r && activeCell[1] === c) {
+        const shownVal = currentStep === maxStep ? data.solution[r][c] : Number(node.textContent || 0);
+        if (!shownVal) return;
+        if (activeDigit === shownVal && activeCell && activeCell[0] === r && activeCell[1] === c) {
           activeDigit = null;
           activeCell = null;
         } else {
-          activeDigit = val;
+          activeDigit = shownVal;
           activeCell = [r, c];
         }
-        syncHighlight();
+        syncView();
       });
-      cells.push({ r, c, val, node });
+      cells.push({ r, c, isClue, node });
       board.appendChild(node);
     }
   }
+
+  const hintCard = el("div", { className: "sudoku-hint-card" });
+  const scrubber = el("input", {
+    className: "sb-scrubber",
+    type: "range",
+    min: "0",
+    max: String(maxStep),
+    value: String(currentStep),
+    "aria-label": "Sudoku hint step scrubber",
+  });
+  const prevBtn = el("button", { className: "btn btn-sm btn-quiet", type: "button", text: "Prev" });
+  const playBtn = el("button", { className: "btn btn-sm btn-primary", type: "button", text: "Play steps" });
+  const nextBtn = el("button", { className: "btn btn-sm btn-quiet", type: "button", text: "Next hint" });
+  const allBtn = el("button", { className: "btn btn-sm btn-quiet", type: "button", text: "Full grid" });
+  const counter = el("span", { className: "timing" });
 
   const digitButtons = [];
   const digitBar = el("div", { className: "digit-bar", role: "group", "aria-label": "Highlight digit" });
@@ -884,37 +1027,141 @@ function renderMiniSudoku(container, data) {
       onClick: () => {
         activeCell = null;
         activeDigit = activeDigit === d ? null : d;
-        syncHighlight();
+        syncView();
       },
     });
     digitButtons.push({ d, btn });
     digitBar.appendChild(btn);
   }
 
-  function syncHighlight() {
+  function syncView() {
+    const boardState = data.puzzle.map((row) => row.slice());
+    for (let i = 0; i < currentStep && i < steps.length; i++) {
+      const s = steps[i];
+      boardState[s.row][s.col] = s.value;
+    }
+    const lastStep = currentStep > 0 && currentStep <= steps.length ? steps[currentStep - 1] : null;
+
     for (const item of cells) {
-      item.node.classList.remove("match", "peer");
+      const val = boardState[item.r][item.c];
+      item.node.textContent = val ? String(val) : "";
+      item.node.classList.remove("match", "peer", "hint-unit", "hint-target");
+
+      if (lastStep && currentStep < maxStep + 1 && !activeDigit && !activeCell) {
+        if (lastStep.row === item.r && lastStep.col === item.c) {
+          item.node.classList.add("hint-target");
+        } else if (lastStep.scope === "row" && lastStep.scope_index === item.r) {
+          item.node.classList.add("hint-unit");
+        } else if (lastStep.scope === "col" && lastStep.scope_index === item.c) {
+          item.node.classList.add("hint-unit");
+        } else if (lastStep.scope === "box") {
+          const bIdx = Math.floor(item.r / 2) * 2 + Math.floor(item.c / 3);
+          if (bIdx === lastStep.scope_index) item.node.classList.add("hint-unit");
+        }
+      }
+
       if (activeCell) {
         const [ar, ac] = activeCell;
         const sameBox =
           Math.floor(item.r / 2) === Math.floor(ar / 2) &&
           Math.floor(item.c / 3) === Math.floor(ac / 3);
-        if (item.r === ar || item.c === ac || sameBox) {
-          item.node.classList.add("peer");
-        }
+        if (item.r === ar || item.c === ac || sameBox) item.node.classList.add("peer");
       }
-      if (activeDigit !== null && item.val === activeDigit) {
+      if (activeDigit !== null && val === activeDigit) {
         item.node.classList.add("match");
       }
     }
+
     for (const item of digitButtons) {
       item.btn.classList.toggle("active", activeDigit === item.d);
     }
+
+    scrubber.value = String(currentStep);
+    counter.textContent = `${currentStep} / ${maxStep}`;
+    prevBtn.disabled = currentStep === 0;
+    nextBtn.disabled = currentStep === maxStep;
+
+    if (maxStep === 0) {
+      hintCard.textContent = "Puzzle solved.";
+    } else if (currentStep === 0) {
+      hintCard.textContent = "Starting clues. Click Next hint or Play steps to watch the logical deduction flow.";
+    } else if (lastStep) {
+      const kindLabel =
+        lastStep.kind === "hidden_single"
+          ? "Hidden single"
+          : lastStep.kind === "naked_single"
+          ? "Naked single"
+          : "Deduction";
+      hintCard.innerHTML = "";
+      hintCard.appendChild(el("span", { className: "sudoku-hint-tag", text: kindLabel }));
+      hintCard.appendChild(document.createTextNode(lastStep.reason));
+    }
   }
+
+  function stopPlay() {
+    stopSumbreakTimer();
+    playBtn.textContent = currentStep >= maxStep ? "Replay steps" : "Play steps";
+  }
+
+  scrubber.addEventListener("input", () => {
+    stopPlay();
+    activeDigit = null;
+    activeCell = null;
+    currentStep = Number(scrubber.value);
+    syncView();
+  });
+  prevBtn.addEventListener("click", () => {
+    stopPlay();
+    activeDigit = null;
+    activeCell = null;
+    if (currentStep > 0) currentStep--;
+    syncView();
+  });
+  nextBtn.addEventListener("click", () => {
+    stopPlay();
+    activeDigit = null;
+    activeCell = null;
+    if (currentStep < maxStep) currentStep++;
+    syncView();
+  });
+  allBtn.addEventListener("click", () => {
+    stopPlay();
+    activeDigit = null;
+    activeCell = null;
+    currentStep = maxStep;
+    syncView();
+  });
+  playBtn.addEventListener("click", () => {
+    if (state.sbTimer !== null) {
+      stopPlay();
+      return;
+    }
+    activeDigit = null;
+    activeCell = null;
+    if (currentStep >= maxStep) currentStep = 0;
+    playBtn.textContent = "Pause";
+    syncView();
+    state.sbTimer = setInterval(() => {
+      if (currentStep < maxStep) {
+        currentStep++;
+        syncView();
+      } else {
+        stopPlay();
+      }
+    }, 850);
+  });
 
   frame.appendChild(board);
   container.appendChild(frame);
+  if (maxStep > 0) {
+    container.appendChild(hintCard);
+    container.appendChild(scrubber);
+    container.appendChild(
+      el("div", { className: "sb-controls" }, [prevBtn, playBtn, nextBtn, allBtn, counter])
+    );
+  }
   container.appendChild(digitBar);
+  syncView();
 }
 
 /* --- Patches (Island Rectangles) --- */
@@ -949,6 +1196,15 @@ function renderPatches(container, data) {
       }`,
     });
 
+    const subgrid =
+      rect.height > 1 || rect.width > 1
+        ? el("div", {
+            className: "patch-subgrid",
+            style: `background-size:${cellSize}px ${cellSize}px;`,
+            "aria-hidden": "true",
+          })
+        : null;
+
     const island = el(
       "div",
       {
@@ -960,7 +1216,7 @@ function renderPatches(container, data) {
         onMouseenter: () => setFocus(idx),
         onMouseleave: () => setFocus(null),
       },
-      [badge]
+      [subgrid, badge]
     );
     islands.push(island);
     inner.appendChild(island);
@@ -1043,7 +1299,7 @@ function renderWend(container, data) {
 
   const pathGroups = [];
   words.forEach((w, idx) => {
-    const color = PATH_PALETTE[idx % PATH_PALETTE.length];
+    const color = WEND_PATH_VARS[idx % WEND_PATH_VARS.length];
     const g = document.createElementNS(svgNS, "g");
     const pts = w.path
       .map(([r, c]) => `${c * cellSize + cellSize / 2},${r * cellSize + cellSize / 2}`)
@@ -1053,7 +1309,7 @@ function renderWend(container, data) {
     poly.setAttribute("points", pts);
     poly.setAttribute("fill", "none");
     poly.setAttribute("stroke", color);
-    poly.setAttribute("stroke-opacity", "0.34");
+    poly.setAttribute("stroke-opacity", "0.42");
     poly.setAttribute("stroke-width", String(Math.max(12, cellSize * 0.36)));
     poly.setAttribute("stroke-linecap", "round");
     poly.setAttribute("stroke-linejoin", "round");
@@ -1070,7 +1326,7 @@ function renderWend(container, data) {
     startDot.setAttribute("r", String(Math.max(12, cellSize * 0.3)));
     startDot.setAttribute("fill", "none");
     startDot.setAttribute("stroke", color);
-    startDot.setAttribute("stroke-width", "2.2");
+    startDot.setAttribute("stroke-width", "2.6");
     g.appendChild(startDot);
 
     svg.appendChild(g);
@@ -1082,7 +1338,7 @@ function renderWend(container, data) {
       className: "wend-word-pill",
       type: "button",
       style: `background:${REGION_VARS[idx % REGION_VARS.length]};border-color:${
-        PATH_PALETTE[idx % PATH_PALETTE.length]
+        WEND_PATH_VARS[idx % WEND_PATH_VARS.length]
       }`,
       text: `${w.word} (${w.length})`,
       onClick: () => setFocus(focusIdx === idx ? null : idx),
@@ -1130,6 +1386,8 @@ function bubbleStyleFor(cellData) {
 
 function renderSumbreak(container, data) {
   let current = 0;
+  let animating = false;
+  let popCoord = null;
   const maxStep = data.steps.length - 1;
   const slotSize = window.innerWidth <= 600 ? 46 : 64;
   const gap = 12;
@@ -1156,6 +1414,8 @@ function renderSumbreak(container, data) {
   const stepCounter = el("span", { className: "timing" });
   const history = el("div", { className: "sb-history" });
 
+  let activeBubbleMap = {};
+
   const stepChips = [];
   for (let i = 1; i <= maxStep; i++) {
     const mv = data.steps[i].move;
@@ -1166,6 +1426,8 @@ function renderSumbreak(container, data) {
       onClick: () => {
         stopSumbreakTimer();
         playBtn.textContent = "Play";
+        animating = false;
+        popCoord = null;
         current = i;
         draw();
       },
@@ -1174,9 +1436,33 @@ function renderSumbreak(container, data) {
     history.appendChild(chip);
   }
 
+  function advanceWithMergeAnimation() {
+    if (animating || current >= maxStep) return;
+    const mv = data.steps[current + 1].move;
+    const srcBubble = activeBubbleMap[`${mv.from[0]},${mv.from[1]}`];
+    if (!srcBubble) {
+      current++;
+      draw();
+      return;
+    }
+    animating = true;
+    const dx = (mv.to[1] - mv.from[1]) * (slotSize + gap);
+    const dy = (mv.to[0] - mv.from[0]) * (slotSize + gap);
+    srcBubble.classList.add("merging");
+    srcBubble.style.transform = `translate(${dx}px, ${dy}px) scale(0.72)`;
+    setTimeout(() => {
+      current++;
+      popCoord = [mv.to[0], mv.to[1]];
+      animating = false;
+      draw();
+      popCoord = null;
+    }, 260);
+  }
+
   function draw() {
     const snap = data.steps[current];
     const nextMove = current < maxStep ? data.steps[current + 1].move : null;
+    activeBubbleMap = {};
 
     const boardWrap = el("div", { className: "sb-board-wrap" });
     const inner = el("div", { className: "svg-board-wrap" });
@@ -1195,13 +1481,14 @@ function renderSumbreak(container, data) {
         if (cellData.kind !== "empty") {
           const isSrc = nextMove && nextMove.from[0] === r && nextMove.from[1] === c;
           const isTgt = nextMove && nextMove.to[0] === r && nextMove.to[1] === c;
-          slot.appendChild(
-            el("div", {
-              className: `sb-bubble${isSrc ? " src" : ""}${isTgt ? " tgt" : ""}`,
-              style: bubbleStyleFor(cellData),
-              text: cellData.label,
-            })
-          );
+          const isPop = popCoord && popCoord[0] === r && popCoord[1] === c;
+          const bubble = el("div", {
+            className: `sb-bubble${isSrc ? " src" : ""}${isTgt ? " tgt" : ""}${isPop ? " pop" : ""}`,
+            style: bubbleStyleFor(cellData),
+            text: cellData.label,
+          });
+          activeBubbleMap[`${r},${c}`] = bubble;
+          slot.appendChild(bubble);
         }
         grid.appendChild(slot);
       }
@@ -1284,29 +1571,35 @@ function renderSumbreak(container, data) {
       playBtn.textContent = "Play";
       return;
     }
-    if (current >= maxStep) current = 0;
+    if (current >= maxStep) {
+      current = 0;
+      draw();
+    }
     playBtn.textContent = "Pause";
-    draw();
+    advanceWithMergeAnimation();
     state.sbTimer = setInterval(() => {
       if (current < maxStep) {
-        current++;
-        draw();
+        advanceWithMergeAnimation();
       } else {
         stopSumbreakTimer();
         playBtn.textContent = "Play";
       }
-    }, 780);
+    }, 880);
   }
 
   scrubber.addEventListener("input", () => {
     stopSumbreakTimer();
     playBtn.textContent = "Play";
+    animating = false;
+    popCoord = null;
     current = Number(scrubber.value);
     draw();
   });
   prevBtn.addEventListener("click", () => {
     stopSumbreakTimer();
     playBtn.textContent = "Play";
+    animating = false;
+    popCoord = null;
     if (current > 0) {
       current--;
       draw();
@@ -1315,10 +1608,7 @@ function renderSumbreak(container, data) {
   nextBtn.addEventListener("click", () => {
     stopSumbreakTimer();
     playBtn.textContent = "Play";
-    if (current < maxStep) {
-      current++;
-      draw();
-    }
+    advanceWithMergeAnimation();
   });
   playBtn.addEventListener("click", togglePlay);
 
@@ -1328,13 +1618,13 @@ function renderSumbreak(container, data) {
     if (e.key === "ArrowLeft" && current > 0) {
       stopSumbreakTimer();
       playBtn.textContent = "Play";
+      animating = false;
       current--;
       draw();
     } else if (e.key === "ArrowRight" && current < maxStep) {
       stopSumbreakTimer();
       playBtn.textContent = "Play";
-      current++;
-      draw();
+      advanceWithMergeAnimation();
     } else if (e.key === " ") {
       e.preventDefault();
       togglePlay();

@@ -1,22 +1,30 @@
-# LinkedIn Games Solvers
+# Puzzle Desk — LinkedIn Games Solvers
 
-Zero-dependency Python 3 solvers and a **stateless** local web UI for [LinkedIn daily games](https://www.linkedin.com/games), organized into one subfolder per game.
+FastAPI web app (**stateless, incognito, zero storage**) and standalone Python 3 solvers for six [LinkedIn daily games](https://www.linkedin.com/games).
 
-## Games
+## Directory Structure
 
-| Subfolder | Game | Status |
-| :--- | :--- | :--- |
-| [`queens/`](./queens/) | Queens | Implemented |
-| [`zip/`](./zip/) | Zip | Implemented |
-| [`mini-sudoku/`](./mini-sudoku/) | Mini Sudoku | Implemented |
-| [`patches/`](./patches/) | Patches | Implemented |
-| [`wend/`](./wend/) | Wend | Implemented |
-| [`sumbreak/`](./sumbreak/) | Sumbreak | Implemented |
-| [`web/`](./web/) | Stateless Web UI | Implemented |
+```text
+LinkedinGames/
+├── queens/          # Queens solver, sample, tests, README
+├── zip/             # Zip solver, samples, tests, README
+├── mini-sudoku/     # Mini Sudoku (6×6, 2×3 boxes) solver, sample, tests, README
+├── patches/         # Patches (numbered + unnumbered shape clues) solver, tests, README
+├── wend/            # Wend (letter-grid tiling) solver, sample, tests, README
+├── sumbreak/        # Sumbreak (merge & wildcard optimizer) solver, sample, tests, README
+├── web/
+│   ├── server.py         # FastAPI app entrypoint & middleware
+│   ├── solver_bridge.py  # In-memory bridge to all 6 solvers (+ Sudoku hint trace)
+│   ├── fetchers.py       # Incognito Chrome DOM & CDP fetchers/parsers
+│   ├── ocr.py            # Local macOS Vision OCR + Pillow preprocessing
+│   ├── ocr_vision.swift  # Native Swift Vision helper
+│   ├── test_server.py    # FastAPI TestClient suite
+│   └── static/           # index.html, styles.css, app.js
+├── requirements.txt
+└── README.md
+```
 
-## Web UI (Zero Storage)
-
-Create the virtual environment and start the server:
+## Quick Start
 
 ```bash
 python3 -m venv .venv
@@ -24,7 +32,13 @@ python3 -m venv .venv
 .venv/bin/python web/server.py
 ```
 
-Then open `http://127.0.0.1:8000` in your browser. See [`web/README.md`](./web/README.md) for details on the zero-storage guarantee, incognito live fetch, and local screenshot OCR.
+Open `http://127.0.0.1:8000` (OpenAPI docs at `http://127.0.0.1:8000/docs`).
+
+Or run with auto-reload:
+
+```bash
+.venv/bin/uvicorn web.server:app --reload
+```
 
 ## Running Tests
 

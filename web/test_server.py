@@ -66,7 +66,7 @@ class TestWebServer(unittest.TestCase):
             self.assertTrue(len(res.text) > 50)
 
     def test_no_storage_apis_in_frontend(self):
-        js = (Path(__file__).resolve().parent / "app.js").read_text(encoding="utf-8")
+        js = (Path(__file__).resolve().parent / "static" / "app.js").read_text(encoding="utf-8")
         code_lines = [
             line
             for line in js.splitlines()
@@ -85,6 +85,13 @@ class TestWebServer(unittest.TestCase):
             self.assertTrue(data["ok"])
             self.assertEqual(data["source"], "sample")
             self.assertTrue(data["result"]["verified"], f"Unverified solution for {gid}")
+            if gid == "mini-sudoku":
+                empties = sum(1 for row in data["result"]["puzzle"] for v in row if v == 0)
+                self.assertEqual(len(data["result"]["steps"]), empties)
+                self.assertTrue(all(step.get("reason") for step in data["result"]["steps"]))
+            if gid == "queens":
+                self.assertEqual(len(data["result"]["steps"]), data["result"]["size"])
+                self.assertTrue(all(step.get("reason") for step in data["result"]["steps"]))
 
     def test_solve_custom_input_and_invalid_input(self):
         res = self.client.post(
