@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Stateless FastAPI server for Puzzle Desk (LinkedIn Games Solvers).
+"""FastAPI server for Puzzle Desk (LinkedIn Games Solvers).
 
 Layout:
-- web/server.py         FastAPI app, middleware, and HTTP routes (this file)
+- web/server.py         FastAPI app, middleware, RAM-only cache, and HTTP routes (this file)
 - web/solver_bridge.py  In-memory bridge to the standalone solver modules
 - web/fetchers.py       Incognito Chrome DOM/CDP fetchers and board parsers
 - web/ocr.py            Local macOS Vision OCR + Pillow preprocessing
-- web/static/           Frontend HTML, CSS, and JS assets
+- web/static/           Frontend HTML, CSS, shared helpers, and per-game ES module renderers
 """
 
 from __future__ import annotations
@@ -99,9 +99,10 @@ def create_app(
         response.headers["X-Content-Type-Options"] = "nosniff"
         return response
 
-    def _serve_asset(filename: str, media_type: str) -> Any:
-        file_path = (STATIC_DIR / filename).resolve()
-        if file_path.parent != STATIC_DIR.resolve() or not file_path.is_file():
+    def _serve_asset(rel_path: str, media_type: str) -> Any:
+        static_root = STATIC_DIR.resolve()
+        file_path = (static_root / rel_path).resolve()
+        if static_root not in file_path.parents or not file_path.is_file():
             return JSONResponse({"ok": False, "error": "Not found"}, status_code=404)
         return FileResponse(file_path, media_type=media_type)
 
@@ -117,6 +118,16 @@ def create_app(
     @fastapi_app.get("/app.js", include_in_schema=False)
     async def script_asset() -> Any:
         return _serve_asset("app.js", "application/javascript; charset=utf-8")
+
+    @fastapi_app.get("/shared.js", include_in_schema=False)
+    async def shared_asset() -> Any:
+        return _serve_asset("shared.js", "application/javascript; charset=utf-8")
+
+    @fastapi_app.get("/renderers/{module_name}.js", include_in_schema=False)
+    async def renderer_asset(module_name: str) -> Any:
+        return _serve_asset(
+            f"renderers/{module_name}.js", "application/javascript; charset=utf-8"
+        )
 
     @fastapi_app.get("/api/health")
     async def health_check() -> Dict[str, Any]:
@@ -310,7 +321,7 @@ app = create_app()
 
 def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Run the stateless Puzzle Desk FastAPI web UI."
+        description="Run the Puzzle Desk FastAPI web UI (RAM-only session cache)."
     )
     parser.add_argument("--host", default="127.0.0.1", help="Bind host (default: 127.0.0.1)")
     parser.add_argument("--port", type=int, default=8000, help="Bind port (default: 8000)")
@@ -318,7 +329,10 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     print(f"Puzzle Desk (FastAPI) running at http://{args.host}:{args.port}")
     print(f"API docs: http://{args.host}:{args.port}/docs")
-    print("Mode: stateless (zero storage, Cache-Control: no-store)")
+    print(
+        "Mode: RAM-only session cache (zero disk persistence, zero cookies, "
+        "Cache-Control: no-store)"
+    )
     uvicorn.run(app, host=args.host, port=args.port, log_level="warning")
     return 0
 

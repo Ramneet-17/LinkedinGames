@@ -1,0 +1,14 @@
+{
+  "total": 49,
+  "style": "--g1zlpo: 7; --g1zlpp: 7;",
+  "clues": [
+    {"idx": 12, "shape": "PatchesShapeConstraint_UNKNOWN", "text": "14", "aria": ""},
+    {"idx": 15, "shape": "PatchesShapeConstraint_HORIZONTAL_RECT", "text": "", "aria": ""},
+    {"idx": 18, "shape": "PatchesShapeConstraint_SQUARE", "text": "", "aria": ""},
+    {"idx": 21, "shape": "PatchesShapeConstraint_UNKNOWN", "text": "2", "aria": ""},
+    {"idx": 27, "shape": "PatchesShapeConstraint_VERTICAL_RECT", "text": "", "aria": ""},
+    {"idx": 30, "shape": "PatchesShapeConstraint_UNKNOWN", "text": "3", "aria": ""},
+    {"idx": 33, "shape": "PatchesShapeConstraint_UNKNOWN", "text": "12", "aria": ""},
+    {"idx": 36, "shape": "PatchesShapeConstraint_HORIZONTAL_RECT", "text": "", "aria": ""}
+  ]
+}

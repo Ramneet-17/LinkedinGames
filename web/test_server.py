@@ -127,22 +127,41 @@ class TestWebServer(unittest.TestCase):
         self.assertEqual(c.get("/api/cache").json()["entries"], {})
 
     def test_static_assets_served_no_store(self):
-        for route in ("/", "/styles.css", "/app.js"):
+        routes = (
+            "/",
+            "/styles.css",
+            "/app.js",
+            "/shared.js",
+            "/renderers/queens.js",
+            "/renderers/zip.js",
+            "/renderers/mini_sudoku.js",
+            "/renderers/patches.js",
+            "/renderers/wend.js",
+            "/renderers/sumbreak.js",
+            "/renderers/tango.js",
+        )
+        for route in routes:
             res = self.client.get(route)
-            self.assertEqual(res.status_code, 200)
+            self.assertEqual(res.status_code, 200, f"Failed route {route}")
             self.assertIn("no-store", res.headers.get("cache-control", ""))
             self.assertTrue(len(res.text) > 50)
+        self.assertEqual(self.client.get("/renderers/..%2F..%2Fserver.py").status_code, 404)
+        self.assertEqual(self.client.get("/renderers/missing.js").status_code, 404)
 
     def test_no_storage_apis_in_frontend(self):
-        js = (Path(__file__).resolve().parent / "static" / "app.js").read_text(encoding="utf-8")
-        code_lines = [
-            line
-            for line in js.splitlines()
-            if not line.strip().startswith(("*", "/*", "//"))
-        ]
-        code = "\n".join(code_lines)
-        for forbidden in ("localStorage", "sessionStorage", "document.cookie", "indexedDB"):
-            self.assertNotIn(forbidden, code)
+        static_dir = Path(__file__).resolve().parent / "static"
+        js_files = sorted(static_dir.rglob("*.js"))
+        self.assertGreaterEqual(len(js_files), 8)
+        for js_path in js_files:
+            js = js_path.read_text(encoding="utf-8")
+            code_lines = [
+                line
+                for line in js.splitlines()
+                if not line.strip().startswith(("*", "/*", "//"))
+            ]
+            code = "\n".join(code_lines)
+            for forbidden in ("localStorage", "sessionStorage", "document.cookie", "indexedDB"):
+                self.assertNotIn(forbidden, code, f"{forbidden} found in {js_path.name}")
 
     def test_solve_all_playable_samples_verified(self):
         for gid in server.PLAYABLE_GAME_ORDER:

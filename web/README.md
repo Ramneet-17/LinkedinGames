@@ -52,7 +52,8 @@ All **7 playable games** fetch **live today's boards** inside a throwaway incogn
 - `web/solver_bridge.py` — loads all 7 standalone solver modules in memory and builds step-by-step logical flows for **Queens**, **Mini Sudoku**, and **Tango**.
 - `web/fetchers.py` — incognito Chrome DOM & CDP live fetchers and board parsers.
 - `web/ocr.py` & `web/ocr_vision.swift` — local macOS Vision OCR + Pillow preprocessing.
-- `web/static/` — `index.html`, `styles.css`, and `app.js`.
+- `web/fixtures/` & `web/test_dom_contracts.py` — DOM/SDUI contract fixtures and tests for all 7 playable games.
+- `web/static/` — `index.html`, `styles.css`, `app.js`, `shared.js` (shared icons & `createStepController`), and `renderers/*.js`.
 
 ## Visual Renderers
 

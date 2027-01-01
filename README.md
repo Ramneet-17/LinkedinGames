@@ -19,8 +19,10 @@ LinkedinGames/
 │   ├── fetchers.py       # Incognito Chrome DOM & CDP fetchers/parsers
 │   ├── ocr.py            # Local macOS Vision OCR + Pillow preprocessing
 │   ├── ocr_vision.swift  # Native Swift Vision helper
+│   ├── fixtures/         # LinkedIn DOM/SDUI contract fixtures (7 games)
+│   ├── test_dom_contracts.py  # Contract tests for parser selectors & payloads
 │   ├── test_server.py    # FastAPI TestClient suite
-│   └── static/           # index.html, styles.css, app.js
+│   └── static/           # index.html, styles.css, app.js, shared.js, renderers/*.js
 ├── requirements.txt
 └── README.md
 ```
