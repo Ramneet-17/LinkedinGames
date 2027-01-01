@@ -286,7 +286,11 @@ async function openAndFetch(gameId, { force = false } = {}) {
 
   if (data.ok && data.result) {
     const source = data.source || "linkedin_live";
-    state.solutions[gameId] = { source, result: data.result, inputText: "" };
+    const puzzleText = data.puzzle_text || "";
+    state.solutions[gameId] = { source, result: data.result, inputText: puzzleText };
+    if (puzzleText) {
+      document.getElementById("ws-input").value = puzzleText;
+    }
     setCardStatus(
       gameId,
       "ok",
@@ -597,7 +601,8 @@ function renderPatches(container, data) {
         owner[r][c] = idx;
       }
     }
-    clueAt[`${rect.clue_row},${rect.clue_col}`] = `${rect.area}${shapeCode[rect.shape] || ""}`;
+    const areaText = rect.area == null ? "?" : String(rect.area);
+    clueAt[`${rect.clue_row},${rect.clue_col}`] = `${areaText}${shapeCode[rect.shape] || ""}`;
   });
 
   const board = el("div", {
@@ -626,9 +631,9 @@ function renderPatches(container, data) {
       el("span", {
         className: "coord-chip",
         style: `background:${PASTEL_PALETTE[idx % PASTEL_PALETTE.length]};border-color:rgba(0,0,0,.2)`,
-        text: `${rect.area}${shapeCode[rect.shape] || ""} · ${rect.height}×${rect.width} @ (${
-          rect.r0 + 1
-        },${rect.c0 + 1})`,
+        text: `${rect.area == null ? "?" : rect.area}${shapeCode[rect.shape] || ""} · ${
+          rect.height
+        }×${rect.width} @ (${rect.r0 + 1},${rect.c0 + 1})`,
       })
     )
   );
@@ -835,13 +840,15 @@ async function checkAllSixLive() {
         });
         if (data.ok && data.result) {
           const source = data.source || "linkedin_live";
-          state.solutions[g.id] = { source, result: data.result, inputText: "" };
+          const puzzleText = data.puzzle_text || "";
+          state.solutions[g.id] = { source, result: data.result, inputText: puzzleText };
           setCardStatus(
             g.id,
             "ok",
             `Live solved in ${data.result.elapsed_ms} ms · Click card to view`
           );
           if (state.activeGameId === g.id) {
+            if (puzzleText) document.getElementById("ws-input").value = puzzleText;
             showNotice(null, "");
             renderSolution(source, data.result);
           }

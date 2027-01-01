@@ -14,11 +14,16 @@ Design guarantees:
 from __future__ import annotations
 
 import argparse
+import base64
 import importlib.util
 import json
 import mimetypes
+import os
 import re
 import shutil
+import socket
+import statistics
+import struct
 import subprocess
 import sys
 import tempfile
@@ -720,9 +725,357 @@ _DOM_PARSERS: Dict[str, Callable[[str], str]] = {
 }
 
 
+def _ws_send(sock: socket.socket, obj: Dict[str, Any]) -> None:
+    payload = json.dumps(obj).encode("utf-8")
+    mask = os.urandom(4)
+    header = bytearray([0x81])
+    n = len(payload)
+    if n < 126:
+        header.append(0x80 | n)
+    elif n < 65536:
+        header.append(0x80 | 126)
+        header.extend(struct.pack("!H", n))
+    else:
+        header.append(0x80 | 127)
+        header.extend(struct.pack("!Q", n))
+    header.extend(mask)
+    sock.sendall(bytes(header) + bytes(b ^ mask[i % 4] for i, b in enumerate(payload)))
+
+
+def _ws_recv_exact(sock: socket.socket, count: int) -> bytes:
+    buf = bytearray()
+    while len(buf) < count:
+        chunk = sock.recv(count - len(buf))
+        if not chunk:
+            raise EOFError("DevTools WebSocket closed unexpectedly.")
+        buf.extend(chunk)
+    return bytes(buf)
+
+
+def _ws_recv_json(sock: socket.socket) -> Dict[str, Any]:
+    while True:
+        b1, b2 = _ws_recv_exact(sock, 2)
+        opcode = b1 & 0x0F
+        length = b2 & 0x7F
+        if length == 126:
+            length = struct.unpack("!H", _ws_recv_exact(sock, 2))[0]
+        elif length == 127:
+            length = struct.unpack("!Q", _ws_recv_exact(sock, 8))[0]
+        if b2 & 0x80:
+            mask = _ws_recv_exact(sock, 4)
+            raw = bytes(b ^ mask[i % 4] for i, b in enumerate(_ws_recv_exact(sock, length)))
+        else:
+            raw = _ws_recv_exact(sock, length)
+        if opcode == 0x01:
+            return json.loads(raw.decode("utf-8"))
+        if opcode == 0x08:
+            raise EOFError("DevTools WebSocket closed.")
+
+
+def _cdp_eval(sock: socket.socket, msg_id: int, expression: str) -> Any:
+    _ws_send(
+        sock,
+        {
+            "id": msg_id,
+            "method": "Runtime.evaluate",
+            "params": {"expression": expression, "returnByValue": True},
+        },
+    )
+    while True:
+        msg = _ws_recv_json(sock)
+        if msg.get("id") == msg_id:
+            return msg.get("result", {}).get("result", {}).get("value")
+
+
+_SDUI_EXTRACT_JS: Dict[str, str] = {
+    "patches": """(() => {
+  const g = document.querySelector("[data-testid=interactive-grid]");
+  if (!g) return null;
+  const cells = [...g.querySelectorAll("[data-testid^=cell-]")].filter(
+    e => /^cell-\\d+$/.test(e.dataset.testid)
+  );
+  if (!cells.length) return null;
+  const style = g.getAttribute("style") || "";
+  const clues = cells
+    .filter(c => c.querySelector("[data-shape]"))
+    .map(c => ({
+      idx: Number(c.dataset.testid.split("-")[1]),
+      shape: c.querySelector("[data-shape]").getAttribute("data-shape") || "",
+      text: (c.innerText || "").trim(),
+      aria: c.getAttribute("aria-label") || ""
+    }));
+  return { total: cells.length, style, clues };
+})()""",
+    "wend": """(() => {
+  const g = document.querySelector("[data-testid=interactive-grid]");
+  if (!g) return null;
+  const cells = [...g.querySelectorAll("[data-testid^=cell-]")].filter(
+    e => /^cell-\\d+$/.test(e.dataset.testid)
+  );
+  if (!cells.length) return null;
+  const style = g.getAttribute("style") || "";
+  const items = cells.map(c => ({
+    idx: Number(c.dataset.testid.split("-")[1]),
+    text: (c.innerText || "").trim()
+  }));
+  const rowEls = [...document.querySelectorAll("[data-testid^=wend-word-list-slots-]")];
+  const lengths = rowEls.map(r =>
+    r.querySelectorAll("[data-testid^=wend-word-list-slot-]").length
+  ).filter(n => n > 0);
+  return { total: cells.length, style, items, lengths };
+})()""",
+    "sumbreak": """(() => {
+  const els = [...document.querySelectorAll("text")].filter(e => {
+    const t = (e.textContent || "").trim();
+    if (!/^(?:\\d+|[+×xX\\-*]\\d+)$/.test(t)) return false;
+    const r = e.getBoundingClientRect();
+    return r.width > 0 && r.height > 0 && r.y > 80;
+  });
+  if (!els.length) return null;
+  return {
+    items: els.map(e => {
+      const r = e.getBoundingClientRect();
+      return {
+        text: (e.textContent || "").trim(),
+        x: r.x + r.width / 2,
+        y: r.y + r.height / 2
+      };
+    })
+  };
+})()""",
+}
+
+_PATCHES_SHAPE_MAP: Dict[str, str] = {
+    "PatchesShapeConstraint_SQUARE": "S",
+    "PatchesShapeConstraint_HORIZONTAL_RECT": "W",
+    "PatchesShapeConstraint_VERTICAL_RECT": "T",
+    "PatchesShapeConstraint_UNKNOWN": "A",
+}
+
+
+def sdui_patches_to_text(data: Dict[str, Any]) -> str:
+    """Convert extracted Patches DOM payload into solver grid text."""
+    total = int(data.get("total", 0))
+    clues = data.get("clues", [])
+    if total <= 0 or not clues:
+        raise ValueError("No Patches board clues found in live DOM.")
+
+    size_m = re.findall(r":\s*(\d+)", str(data.get("style", "")))
+    if len(size_m) >= 2 and int(size_m[0]) * int(size_m[1]) == total:
+        rows, cols = int(size_m[0]), int(size_m[1])
+    else:
+        side = int(round(total ** 0.5))
+        if side * side != total:
+            raise ValueError(f"Could not determine Patches grid size for {total} cells.")
+        rows = cols = side
+
+    grid = [["." for _ in range(cols)] for _ in range(rows)]
+    for clue in clues:
+        idx = int(clue["idx"])
+        r, c = divmod(idx, cols)
+        shape_code = _PATCHES_SHAPE_MAP.get(str(clue.get("shape", "")), "")
+        if not shape_code:
+            aria = str(clue.get("aria", "")).lower()
+            if "square" in aria:
+                shape_code = "S"
+            elif "wide" in aria:
+                shape_code = "W"
+            elif "tall" in aria:
+                shape_code = "T"
+            else:
+                shape_code = "A"
+        raw_text = str(clue.get("text", "")).strip()
+        area_str = raw_text if raw_text.isdigit() else "?"
+        grid[r][c] = f"{area_str}{shape_code}"
+    return "\n".join(" ".join(row) for row in grid)
+
+
+def sdui_wend_to_text(data: Dict[str, Any]) -> str:
+    """Convert extracted Wend DOM payload into solver text with target lengths."""
+    total = int(data.get("total", 0))
+    items = data.get("items", [])
+    lengths = [int(n) for n in data.get("lengths", []) if int(n) > 0]
+    if total <= 0 or not items or not lengths:
+        raise ValueError("Incomplete Wend board or word lengths found in live DOM.")
+
+    size_m = re.findall(r":\s*(\d+)", str(data.get("style", "")))
+    if len(size_m) >= 2 and int(size_m[0]) * int(size_m[1]) == total:
+        rows, cols = int(size_m[0]), int(size_m[1])
+    else:
+        side = int(round(total ** 0.5))
+        if side * side != total:
+            raise ValueError(f"Could not determine Wend grid size for {total} cells.")
+        rows = cols = side
+
+    grid = [["#" for _ in range(cols)] for _ in range(rows)]
+    for item in items:
+        idx = int(item["idx"])
+        txt = str(item.get("text", "")).strip().upper()
+        r, c = divmod(idx, cols)
+        if 0 <= r < rows and 0 <= c < cols and txt and txt.isalpha():
+            grid[r][c] = txt[0]
+
+    lines = [" ".join(row) for row in grid]
+    lines.append("")
+    lines.append("lengths: " + " ".join(str(n) for n in lengths))
+    return "\n".join(lines)
+
+
+def _cluster_1d(vals: List[float], tol: float = 20.0) -> List[float]:
+    if not vals:
+        return []
+    ordered = sorted(vals)
+    groups: List[List[float]] = [[ordered[0]]]
+    for v in ordered[1:]:
+        if v - statistics.mean(groups[-1]) <= tol:
+            groups[-1].append(v)
+        else:
+            groups.append([v])
+    return [statistics.mean(g) for g in groups]
+
+
+def sdui_sumbreak_to_text(data: Dict[str, Any]) -> str:
+    """Convert extracted Sumbreak SVG tile payload into solver grid text."""
+    items = data.get("items", [])
+    if not items:
+        raise ValueError("No Sumbreak tiles found in live DOM.")
+
+    xs = [float(it["x"]) for it in items]
+    ys = [float(it["y"]) for it in items]
+    row_centers = _cluster_1d(ys, tol=25.0)
+    col_centers = _cluster_1d(xs, tol=25.0)
+
+    grid = [["." for _ in range(len(col_centers))] for _ in range(len(row_centers))]
+    for it in items:
+        x, y = float(it["x"]), float(it["y"])
+        r = min(range(len(row_centers)), key=lambda i: abs(row_centers[i] - y))
+        c = min(range(len(col_centers)), key=lambda i: abs(col_centers[i] - x))
+        tok = str(it["text"]).strip().replace("×", "x").replace("X", "x").replace("−", "-")
+        grid[r][c] = tok
+    return "\n".join(" ".join(row) for row in grid)
+
+
+_SDUI_CONVERTERS: Dict[str, Callable[[Dict[str, Any]], str]] = {
+    "patches": sdui_patches_to_text,
+    "wend": sdui_wend_to_text,
+    "sumbreak": sdui_sumbreak_to_text,
+}
+
+
+def fetch_sdui_game_data(game_id: str, timeout: float = CHROME_TIMEOUT_SECONDS) -> Dict[str, Any]:
+    """Open a game's public guest page in throwaway incognito Chrome, click Start game,
+    and read only the rendered puzzle board DOM."""
+    chrome = _find_chrome()
+    if not chrome:
+        raise FileNotFoundError("Google Chrome / Chromium binary not found on this machine.")
+
+    url = GAMES[game_id]["url"].rstrip("/") + "/"
+    extract_js = _SDUI_EXTRACT_JS[game_id]
+
+    with tempfile.TemporaryDirectory(prefix="li_games_sdui_") as tmpdir:
+        proc = subprocess.Popen(
+            [
+                chrome,
+                "--headless=new",
+                "--incognito",
+                f"--user-data-dir={tmpdir}",
+                "--remote-debugging-port=0",
+                "--no-first-run",
+                "--no-default-browser-check",
+                "--disable-gpu",
+                "--disable-extensions",
+                "--disable-sync",
+                "--window-size=1280,900",
+                url,
+            ],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        sock: Optional[socket.socket] = None
+        try:
+            port_file = Path(tmpdir) / "DevToolsActivePort"
+            deadline = time.monotonic() + min(timeout, 10.0)
+            while time.monotonic() < deadline and not port_file.exists():
+                time.sleep(0.1)
+            if not port_file.exists():
+                raise RuntimeError("Incognito Chrome did not expose DevToolsActivePort.")
+
+            port = int(port_file.read_text(encoding="utf-8").splitlines()[0])
+            with urllib.request.urlopen(f"http://127.0.0.1:{port}/json/list", timeout=5) as resp:
+                targets = json.loads(resp.read().decode("utf-8"))
+            page = next((t for t in targets if t.get("type") == "page"), None)
+            if not page:
+                raise RuntimeError("No browser page target found.")
+
+            ws_path = "/" + page["webSocketDebuggerUrl"].split("/", 3)[3]
+            sock = socket.create_connection(("127.0.0.1", port), timeout=timeout)
+            ws_key = base64.b64encode(os.urandom(16)).decode("ascii")
+            handshake = (
+                f"GET {ws_path} HTTP/1.1\r\n"
+                f"Host: 127.0.0.1:{port}\r\n"
+                "Upgrade: websocket\r\n"
+                "Connection: Upgrade\r\n"
+                f"Sec-WebSocket-Key: {ws_key}\r\n"
+                "Sec-WebSocket-Version: 13\r\n\r\n"
+            )
+            sock.sendall(handshake.encode("ascii"))
+            buf = b""
+            while b"\r\n\r\n" not in buf:
+                buf += sock.recv(4096)
+
+            msg_id = 1
+            # Let LinkedIn's guest start screen finish initializing before clicking Start game.
+            time.sleep(4.0)
+            clicked = False
+            for _ in range(15):
+                clicked = bool(
+                    _cdp_eval(
+                        sock,
+                        msg_id,
+                        '(() => { const a = [...document.querySelectorAll("a")]'
+                        '.find(x => /start game/i.test(x.textContent || "")); '
+                        'if (a) { a.click(); return true; } return false; })()',
+                    )
+                )
+                msg_id += 1
+                if clicked:
+                    break
+                time.sleep(0.3)
+
+            if not clicked:
+                raise RuntimeError("Could not find the public 'Start game' button.")
+
+            payload = None
+            for _ in range(25):
+                time.sleep(0.4)
+                payload = _cdp_eval(sock, msg_id, extract_js)
+                msg_id += 1
+                if payload:
+                    break
+
+            if not payload:
+                cur_url = _cdp_eval(sock, msg_id, "location.href") or url
+                raise ValueError(
+                    f"Board did not render after clicking Start game (landed on {cur_url})."
+                )
+            return payload
+        finally:
+            if sock is not None:
+                try:
+                    sock.close()
+                except OSError:
+                    pass
+            proc.terminate()
+            try:
+                proc.wait(timeout=5)
+            except Exception:
+                proc.kill()
+
+
 def fetch_linkedin_puzzle(
     game_id: str,
     dom_fetcher: Callable[[str], str] = dump_incognito_dom,
+    sdui_fetcher: Callable[[str], Dict[str, Any]] = fetch_sdui_game_data,
     opener: Callable[..., Any] = _anonymous_open,
 ) -> Dict[str, Any]:
     """Fetch and solve a public LinkedIn game anonymously (incognito, zero credentials)."""
@@ -770,11 +1123,63 @@ def fetch_linkedin_puzzle(
             "source": "linkedin_live",
             "game": game_id,
             "url": target_url,
+            "puzzle_text": puzzle_text,
             "result": result,
         }
 
-    # Patches, Wend, and Sumbreak currently load behind client-side verification
-    # (invisible reCAPTCHA v3) on LinkedIn's web app, which we do not bypass.
+    if game_id in _SDUI_CONVERTERS:
+        try:
+            raw_data = sdui_fetcher(game_id)
+        except FileNotFoundError as exc:
+            return {
+                "ok": False,
+                "status": "requires_browser",
+                "game": game_id,
+                "url": info["url"],
+                "message": f"{exc} Use Screenshot OCR or Paste Board instead.",
+            }
+        except (subprocess.TimeoutExpired, OSError, RuntimeError, EOFError) as exc:
+            return {
+                "ok": False,
+                "status": "network_error",
+                "game": game_id,
+                "url": info["url"],
+                "message": (
+                    f"Could not load {info['name']} in incognito Chrome ({exc}). "
+                    "Try again or use Screenshot OCR / Sample."
+                ),
+            }
+        except ValueError as exc:
+            return {
+                "ok": False,
+                "status": "requires_browser",
+                "game": game_id,
+                "url": info["url"],
+                "message": f"{exc} Try again or use Screenshot OCR / Sample.",
+            }
+
+        try:
+            puzzle_text = _SDUI_CONVERTERS[game_id](raw_data)
+            result = solve_game(game_id, puzzle_text)
+        except ValueError as exc:
+            return {
+                "ok": False,
+                "status": "requires_browser",
+                "game": game_id,
+                "url": info["url"],
+                "message": f"Fetched board could not be solved: {exc}",
+            }
+
+        return {
+            "ok": True,
+            "source": "linkedin_live",
+            "game": game_id,
+            "url": info["url"],
+            "puzzle_text": puzzle_text,
+            "result": result,
+        }
+
+    # Generic fallback for any future game slug
     req = urllib.request.Request(
         info["url"],
         headers={
@@ -837,12 +1242,7 @@ def fetch_linkedin_puzzle(
         "status": verdict["status"],
         "game": game_id,
         "url": info["url"],
-        "message": (
-            f"{info['name']} does not expose its board in incognito guest mode (clicking "
-            "Start game redirects to the LinkedIn Games hub). Drop or paste a screenshot "
-            "(⌘V / Ctrl+V) inside the workspace to read it locally with Vision OCR, or "
-            "click Solve Sample."
-        ),
+        "message": verdict["message"],
     }
 
 

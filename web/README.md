@@ -25,8 +25,12 @@ python3 web/server.py --host 127.0.0.1 --port 8080
 
 ## Live Fetch Note
 
-- **Queens, Zip, and Mini Sudoku** fetch **live today's boards** in a throwaway incognito headless Chrome session (`--headless=new --incognito --user-data-dir=<temp>`, deleted immediately after exit) against LinkedIn's public `/games/view/<game>/desktop/?skipStartScreen=true` pages — **zero credentials, zero cookies, zero saved profile, and zero external Python packages**. Boards are parsed with Python's `html.parser` and solved + verified in memory.
-- **Patches, Wend, and Sumbreak** redirect to the LinkedIn Games hub in incognito guest mode rather than exposing a board. Use **Screenshot OCR** (click to upload, drag & drop, or press `⌘V` / `Ctrl+V` to paste a screenshot right inside the workspace), **Paste Board**, or **Solve Sample**.
+All **6 games** fetch **live today's boards** inside a throwaway incognito headless Chrome session (`--headless=new --incognito --user-data-dir=<temp>`, deleted immediately after exit) with **zero credentials, zero cookies, zero saved profile, and zero spoofing**:
+
+- **Queens, Zip, and Mini Sudoku** load LinkedIn's public `/games/view/<game>/desktop/?skipStartScreen=true` pages and parse the DOM with Python's `html.parser`.
+- **Patches, Wend, and Sumbreak** open LinkedIn's public `/games/<game>/` start screen, wait for guest initialization, click the public **Start game** link in the same incognito tab, and read the rendered `GamePlayGuestDesktopPage` DOM / SVG tiles over local CDP WebSocket.
+
+**Local Screenshot OCR**, **Paste Board**, and **Solve Sample** remain available inside the workspace too.
 
 ## Local Screenshot OCR (Zero Storage)
 

@@ -182,19 +182,28 @@ class TestWebServer(unittest.TestCase):
     def test_fetch_linkedin_puzzle_handles_http_errors(self):
         def fake_403(_req, timeout=8.0):
             raise urllib.error.HTTPError(
-                "https://www.linkedin.com/games/patches", 403, "Forbidden", {}, None
+                "https://www.linkedin.com/games/tango", 403, "Forbidden", {}, None
             )
 
-        res = server.fetch_linkedin_puzzle("patches", opener=fake_403)
-        self.assertFalse(res["ok"])
-        self.assertEqual(res["status"], "blocked")
+        # Validate generic HTTP error handling helper via patched GAMES entry
+        server.GAMES["_tmp_http"] = {
+            "id": "_tmp_http",
+            "name": "Tmp",
+            "url": "https://www.linkedin.com/games/tango",
+        }
+        try:
+            res = server.fetch_linkedin_puzzle("_tmp_http", opener=fake_403)
+            self.assertFalse(res["ok"])
+            self.assertEqual(res["status"], "blocked")
 
-        def fake_ok(_req, timeout=8.0):
-            return _FakeResponse('<html><script src="bundle.js"></script></html>')
+            def fake_ok(_req, timeout=8.0):
+                return _FakeResponse('<html><script src="bundle.js"></script></html>')
 
-        res2 = server.fetch_linkedin_puzzle("wend", opener=fake_ok)
-        self.assertFalse(res2["ok"])
-        self.assertEqual(res2["status"], "requires_browser")
+            res2 = server.fetch_linkedin_puzzle("_tmp_http", opener=fake_ok)
+            self.assertFalse(res2["ok"])
+            self.assertEqual(res2["status"], "requires_browser")
+        finally:
+            server.GAMES.pop("_tmp_http", None)
 
     def test_fetch_sends_no_credentials_or_cookies(self):
         captured = {}
@@ -203,7 +212,15 @@ class TestWebServer(unittest.TestCase):
             captured["headers"] = {k.lower(): v for k, v in req.header_items()}
             return _FakeResponse('<html><script src="bundle.js"></script></html>')
 
-        server.fetch_linkedin_puzzle("sumbreak", opener=capture_opener)
+        server.GAMES["_tmp_cred"] = {
+            "id": "_tmp_cred",
+            "name": "Tmp",
+            "url": "https://www.linkedin.com/games/tango",
+        }
+        try:
+            server.fetch_linkedin_puzzle("_tmp_cred", opener=capture_opener)
+        finally:
+            server.GAMES.pop("_tmp_cred", None)
         headers = captured["headers"]
         for forbidden in ("cookie", "authorization", "proxy-authorization"):
             self.assertNotIn(forbidden, headers)
@@ -217,6 +234,57 @@ class TestWebServer(unittest.TestCase):
         self.assertFalse(
             any(isinstance(h, urllib.request.HTTPCookieProcessor) for h in opener.handlers)
         )
+
+    def test_sdui_patches_wend_sumbreak_converters_and_live_fetch(self):
+        patches_payload = {
+            "total": 49,
+            "style": "--g1zlpo: 7; --g1zlpp: 7;",
+            "clues": [
+                {"idx": 12, "shape": "PatchesShapeConstraint_UNKNOWN", "text": "14", "aria": ""},
+                {"idx": 15, "shape": "PatchesShapeConstraint_HORIZONTAL_RECT", "text": "", "aria": ""},
+                {"idx": 18, "shape": "PatchesShapeConstraint_SQUARE", "text": "", "aria": ""},
+                {"idx": 21, "shape": "PatchesShapeConstraint_UNKNOWN", "text": "2", "aria": ""},
+                {"idx": 27, "shape": "PatchesShapeConstraint_VERTICAL_RECT", "text": "", "aria": ""},
+                {"idx": 30, "shape": "PatchesShapeConstraint_UNKNOWN", "text": "3", "aria": ""},
+                {"idx": 33, "shape": "PatchesShapeConstraint_UNKNOWN", "text": "12", "aria": ""},
+                {"idx": 36, "shape": "PatchesShapeConstraint_HORIZONTAL_RECT", "text": "", "aria": ""},
+            ],
+        }
+        p_res = server.fetch_linkedin_puzzle("patches", sdui_fetcher=lambda _g: patches_payload)
+        self.assertTrue(p_res["ok"], p_res)
+        self.assertEqual(p_res["source"], "linkedin_live")
+        self.assertTrue(p_res["result"]["verified"])
+        self.assertTrue(p_res["result"]["unique"])
+
+        wend_letters = "#NEW##" "#YEAR#" "PMDEIP" "HMOSLP" "#RUSE#" "#ONE##"
+        wend_payload = {
+            "total": 36,
+            "style": "--g1zlpo: 6; --g1zlpp: 6;",
+            "items": [
+                {"idx": i, "text": "" if ch == "#" else ch}
+                for i, ch in enumerate(wend_letters)
+            ],
+            "lengths": [5, 6, 7, 8],
+        }
+        w_res = server.fetch_linkedin_puzzle("wend", sdui_fetcher=lambda _g: wend_payload)
+        self.assertTrue(w_res["ok"], w_res)
+        self.assertEqual(w_res["source"], "linkedin_live")
+        self.assertTrue(w_res["result"]["verified"])
+        self.assertTrue(w_res["result"]["unique"])
+
+        sb_payload = {
+            "items": [
+                {"text": "2", "x": 100, "y": 100},
+                {"text": "2", "x": 200, "y": 100},
+                {"text": "4", "x": 100, "y": 200},
+                {"text": "×2", "x": 200, "y": 200},
+            ]
+        }
+        s_res = server.fetch_linkedin_puzzle("sumbreak", sdui_fetcher=lambda _g: sb_payload)
+        self.assertTrue(s_res["ok"], s_res)
+        self.assertEqual(s_res["source"], "linkedin_live")
+        self.assertEqual(s_res["result"]["final_value"], 16)
+        self.assertTrue(s_res["result"]["verified"])
 
     def test_parse_queens_dom_and_live_fetch(self):
         colors_5x5 = [
