@@ -1,4 +1,7 @@
+// @ts-check
 import {
+  cellAt,
+  requiredAt,
   CROWN_SVG,
   REGION_VARS,
   createStepController,
@@ -12,34 +15,42 @@ const KIND_LABELS = {
   deduction: "Deduction",
 };
 
+/**
+ * @param {HTMLElement} container
+ * @param {import("../src/types/games").QueensResult} data
+ * @param {import("../src/types/ui").RendererContext} ctx
+ */
 export function renderQueens(container, data, ctx) {
   const n = data.size;
+  /** @type {import("../src/types/games").QueensResult["steps"]} */
   const steps = Array.isArray(data.steps) && data.steps.length
     ? data.steps
     : data.queens.map(([r, c], i) => ({
         step: i + 1,
         row: r,
         col: c,
-        region: data.grid[r][c],
+        region: cellAt(data.grid, r, c),
         kind: "deduction",
         scope: "region",
-        scope_label: data.grid[r][c],
+        scope_label: cellAt(data.grid, r, c),
         reason: `Place queen at Row ${r + 1}, Col ${c + 1}.`,
         eliminated: [],
       }));
   const maxStep = steps.length;
 
-  const regionColors = {};
+  /** @type {Record<string, string>} */
+  const regionColors = Object.create(null);
   let idx = 0;
   for (const row of data.grid) {
     for (const label of row) {
       if (!(label in regionColors)) {
-        regionColors[label] = REGION_VARS[idx % REGION_VARS.length];
+        regionColors[label] = requiredAt(REGION_VARS, idx % REGION_VARS.length);
         idx++;
       }
     }
   }
 
+  /** @type {import("../src/types/games").Position | null} */
   let selectedQueen = null;
   let showX = false;
 
@@ -48,16 +59,17 @@ export function renderQueens(container, data, ctx) {
     className: "board-grid",
     style: `grid-template-columns: repeat(${n}, auto);`,
   });
+  /** @type {{ r: number, c: number, node: HTMLElement, label: string }[]} */
   const cells = [];
 
   for (let r = 0; r < n; r++) {
     for (let c = 0; c < n; c++) {
-      const label = data.grid[r][c];
+      const label = cellAt(data.grid, r, c);
       const borders = [];
-      if (r > 0 && data.grid[r - 1][c] !== label) {
+      if (r > 0 && cellAt(data.grid, r - 1, c) !== label) {
         borders.push("border-top:2.5px solid var(--board-region-line)");
       }
-      if (c > 0 && data.grid[r][c - 1] !== label) {
+      if (c > 0 && cellAt(data.grid, r, c - 1) !== label) {
         borders.push("border-left:2.5px solid var(--board-region-line)");
       }
       const cell = el("div", {
@@ -130,11 +142,11 @@ export function renderQueens(container, data, ctx) {
     })
   );
 
+  /** @param {number} currentStep */
   function syncView(currentStep) {
     const placed = new Set();
     const elimSet = new Set();
-    for (let i = 0; i < currentStep; i++) {
-      const s = steps[i];
+    for (const s of steps.slice(0, currentStep)) {
       placed.add(`${s.row},${s.col}`);
       for (const [er, ec] of s.eliminated || []) elimSet.add(`${er},${ec}`);
     }
@@ -145,7 +157,7 @@ export function renderQueens(container, data, ctx) {
       const key = `${item.r},${item.c}`;
       const isQueen = placed.has(key);
       const isLast = lastStep && lastStep.row === item.r && lastStep.col === item.c;
-      item.node.innerHTML = "";
+      item.node.replaceChildren();
       item.node.classList.remove("is-queen", "attacked", "selected", "hint-target");
 
       if (isQueen) {
@@ -164,7 +176,7 @@ export function renderQueens(container, data, ctx) {
         } else if (
           item.r === qr ||
           item.c === qc ||
-          item.label === data.grid[qr][qc] ||
+          item.label === cellAt(data.grid, qr, qc) ||
           (Math.abs(item.r - qr) <= 1 && Math.abs(item.c - qc) <= 1)
         ) {
           item.node.classList.add("attacked");

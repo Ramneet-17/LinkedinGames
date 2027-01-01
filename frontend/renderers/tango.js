@@ -1,4 +1,7 @@
+// @ts-check
 import {
+  cellAt,
+  requiredAt,
   TANGO_MOON_SVG,
   TANGO_SUN_SVG,
   createStepController,
@@ -12,6 +15,11 @@ const KIND_LABELS = {
   deduction: "Deduction",
 };
 
+/**
+ * @param {HTMLElement} container
+ * @param {import("../src/types/games").TangoResult} data
+ * @param {import("../src/types/ui").RendererContext} ctx
+ */
 export function renderTango(container, data, ctx) {
   const n = data.size;
   const cellSize = window.innerWidth <= 600 ? 44 : Math.min(62, Math.floor(460 / n));
@@ -24,11 +32,12 @@ export function renderTango(container, data, ctx) {
     className: "board-grid",
     style: `grid-template-columns: repeat(${n}, ${cellSize}px);`,
   });
+  /** @type {{ r: number, c: number, node: HTMLElement }[]} */
   const cells = [];
 
   for (let r = 0; r < n; r++) {
     for (let c = 0; c < n; c++) {
-      const isClue = data.puzzle[r][c] !== ".";
+      const isClue = cellAt(data.puzzle, r, c) !== ".";
       const node = el("div", {
         className: `board-cell tango-cell${isClue ? " clue" : ""}`,
         style: `width:${cellSize}px;height:${cellSize}px;`,
@@ -85,17 +94,17 @@ export function renderTango(container, data, ctx) {
     onStepChange: syncView,
   });
 
+  /** @param {number} currentStep */
   function syncView(currentStep) {
     const boardState = data.puzzle.map((row) => row.slice());
-    for (let i = 0; i < currentStep && i < steps.length; i++) {
-      const s = steps[i];
-      boardState[s.row][s.col] = s.value;
+    for (const s of steps.slice(0, currentStep)) {
+      requiredAt(boardState, s.row)[s.col] = s.value;
     }
     const lastStep = currentStep > 0 && currentStep <= steps.length ? steps[currentStep - 1] : null;
     const isStepping = currentStep < maxStep;
 
     for (const item of cells) {
-      const val = boardState[item.r][item.c];
+      const val = cellAt(boardState, item.r, item.c);
       item.node.innerHTML =
         val === "S" ? TANGO_SUN_SVG : val === "M" ? TANGO_MOON_SVG : "";
       item.node.classList.remove("hint-target", "hint-unit");

@@ -49,6 +49,30 @@ export const PATCH_SHAPE_SVGS = {
 export const SUN_SVG = `<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>`;
 export const MOON_SVG = `<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>`;
 
+/**
+ * Read a required entry without treating a nullable tile as a missing one.
+ * @template T
+ * @param {readonly T[]} items
+ * @param {number} index
+ * @returns {T}
+ */
+export function requiredAt(items, index) {
+  const item = items[index];
+  if (item === undefined) throw new RangeError(`Missing entry at index ${index}`);
+  return item;
+}
+
+/**
+ * @template T
+ * @param {T[][]} grid
+ * @param {number} row
+ * @param {number} col
+ * @returns {T}
+ */
+export function cellAt(grid, row, col) {
+  return requiredAt(requiredAt(grid, row), col);
+}
+
 /** @param {GameId} gameId */
 export function accentFor(gameId) {
   return GAME_ACCENTS[gameId] || "#0a66c2";

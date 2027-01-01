@@ -1,5 +1,7 @@
-import { createStepController, el } from "../shared.js";
+// @ts-check
+import { cellAt, requiredAt, createStepController, el } from "../shared.js";
 
+/** @param {Exclude<import("../src/types/games").SumbreakCell, {kind: "empty"}>} cellData */
 function bubbleStyleFor(cellData) {
   if (cellData.kind === "op") return "background:var(--sb-op-bg);color:var(--sb-op-ink);";
   const v = Math.abs(cellData.value || 0);
@@ -12,8 +14,15 @@ function bubbleStyleFor(cellData) {
   return "background:var(--sb-hi-bg);color:var(--sb-hi-ink);";
 }
 
+/**
+ * @param {HTMLElement} container
+ * @param {import("../src/types/games").SumbreakResult} data
+ * @param {import("../src/types/ui").RendererContext} ctx
+ */
 export function renderSumbreak(container, data, ctx) {
-  let animating = false;
+  /** @type {number | null} */
+  let mergeTimer = null;
+  /** @type {import("../src/types/games").Position | null} */
   let popCoord = null;
   const maxStep = data.steps.length - 1;
   const slotSize = window.innerWidth <= 600 ? 46 : 64;
@@ -28,6 +37,7 @@ export function renderSumbreak(container, data, ctx) {
   const boardHost = el("div");
   const moveLabel = el("div", { className: "sb-move-readout" });
   const history = el("div", { className: "sb-history" });
+  /** @type {Record<string, HTMLElement>} */
   let activeBubbleMap = {};
 
   const player = createStepController({
@@ -44,16 +54,25 @@ export function renderSumbreak(container, data, ctx) {
     getTimer: ctx.getTimer,
     stopTimer: ctx.stopTimer,
     onBeforeStep: () => {
-      animating = false;
+      if (mergeTimer !== null) window.clearTimeout(mergeTimer);
+      mergeTimer = null;
       popCoord = null;
     },
     onAdvancePlay: advanceWithMergeAnimation,
     onStepChange: draw,
   });
 
+  /** @param {number} index */
+  function moveAt(index) {
+    const move = requiredAt(data.steps, index).move;
+    if (!move) throw new Error(`Missing Sumbreak move at step ${index}`);
+    return move;
+  }
+
+  /** @type {HTMLElement[]} */
   const stepChips = [];
   for (let i = 1; i <= maxStep; i++) {
-    const mv = data.steps[i].move;
+    const mv = moveAt(i);
     const chip = el("button", {
       className: "sb-step-chip",
       type: "button",
@@ -66,32 +85,32 @@ export function renderSumbreak(container, data, ctx) {
 
   function advanceWithMergeAnimation() {
     const current = player.getStep();
-    if (animating || current >= maxStep) return;
-    const mv = data.steps[current + 1].move;
+    if (mergeTimer !== null || current >= maxStep) return;
+    const mv = moveAt(current + 1);
     const srcBubble = activeBubbleMap[`${mv.from[0]},${mv.from[1]}`];
     if (!srcBubble) {
       player.setStepInternal(current + 1);
       draw(current + 1);
       return;
     }
-    animating = true;
     const dx = (mv.to[1] - mv.from[1]) * (slotSize + gap);
     const dy = (mv.to[0] - mv.from[0]) * (slotSize + gap);
     srcBubble.classList.add("merging");
     srcBubble.style.transform = `translate(${dx}px, ${dy}px) scale(0.72)`;
-    setTimeout(() => {
+    mergeTimer = window.setTimeout(() => {
       const next = current + 1;
       popCoord = [mv.to[0], mv.to[1]];
-      animating = false;
+      mergeTimer = null;
       player.setStepInternal(next);
       draw(next);
       popCoord = null;
     }, 260);
   }
 
+  /** @param {number} current */
   function draw(current) {
-    const snap = data.steps[current];
-    const nextMove = current < maxStep ? data.steps[current + 1].move : null;
+    const snap = requiredAt(data.steps, current);
+    const nextMove = current < maxStep ? moveAt(current + 1) : null;
     activeBubbleMap = {};
 
     const boardWrap = el("div", { className: "sb-board-wrap" });
@@ -103,7 +122,7 @@ export function renderSumbreak(container, data, ctx) {
 
     for (let r = 0; r < data.rows; r++) {
       for (let c = 0; c < data.cols; c++) {
-        const cellData = snap.board[r][c];
+        const cellData = cellAt(snap.board, r, c);
         const slot = el("div", {
           className: "sb-slot",
           style: `width:${slotSize}px;height:${slotSize}px;`,
@@ -178,8 +197,7 @@ export function renderSumbreak(container, data, ctx) {
     }
 
     boardWrap.appendChild(inner);
-    boardHost.innerHTML = "";
-    boardHost.appendChild(boardWrap);
+    boardHost.replaceChildren(boardWrap);
     stepChips.forEach((chip, i) => {
       const stepNum = i + 1;
       chip.classList.toggle("active", stepNum === current);
@@ -188,7 +206,7 @@ export function renderSumbreak(container, data, ctx) {
   }
 
   ctx.setKeyHandler((e) => {
-    const tag = (e.target && e.target.tagName) || "";
+    const tag = e.target instanceof Element ? e.target.tagName : "";
     if (tag === "TEXTAREA" || tag === "INPUT") return;
     if (e.key === "ArrowLeft" && player.getStep() > 0) {
       player.goTo(player.getStep() - 1);

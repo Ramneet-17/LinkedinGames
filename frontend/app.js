@@ -10,23 +10,7 @@ import {
   accentFor,
   el,
 } from "./shared.js";
-import { renderMiniSudoku } from "./renderers/mini_sudoku.js";
-import { renderPatches } from "./renderers/patches.js";
-import { renderQueens } from "./renderers/queens.js";
-import { renderSumbreak } from "./renderers/sumbreak.js";
-import { renderTango } from "./renderers/tango.js";
-import { renderWend } from "./renderers/wend.js";
-import { renderZip } from "./renderers/zip.js";
-
-const RENDERERS = {
-  queens: renderQueens,
-  zip: renderZip,
-  "mini-sudoku": renderMiniSudoku,
-  patches: renderPatches,
-  wend: renderWend,
-  sumbreak: renderSumbreak,
-  tango: renderTango,
-};
+import { RENDERERS } from "./renderers/index.js";
 
 const state = {
   games: [],

@@ -1,5 +1,11 @@
+// @ts-check
 import { el } from "../shared.js";
 
+/**
+ * @param {HTMLElement} container
+ * @param {import("../src/types/games").ZipResult} data
+ * @param {import("../src/types/ui").RendererContext} ctx
+ */
 export function renderZip(container, data, ctx) {
   const { rows, cols, numbers, walls, path } = data;
   const maxBoard = ctx.isInspectorOpen() ? 50 : 62;
@@ -7,11 +13,13 @@ export function renderZip(container, data, ctx) {
     window.innerWidth <= 600
       ? 38
       : Math.min(maxBoard, Math.floor(500 / Math.max(rows, cols)));
+  /** @type {Record<string, number>} */
   const waypointMap = {};
   const maxWaypoint = Math.max(...Object.keys(numbers).map(Number));
   for (const [num, [r, c]] of Object.entries(numbers)) {
     waypointMap[`${r},${c}`] = Number(num);
   }
+  /** @type {Record<string, number>} */
   const stepMap = {};
   path.forEach(([r, c], i) => {
     stepMap[`${r},${c}`] = i + 1;

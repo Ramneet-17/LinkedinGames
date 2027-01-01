@@ -1,9 +1,17 @@
-import { createStepController, el } from "../shared.js";
+// @ts-check
+import { cellAt, requiredAt, createStepController, el } from "../shared.js";
 
+/**
+ * @param {HTMLElement} container
+ * @param {import("../src/types/games").MiniSudokuResult} data
+ * @param {import("../src/types/ui").RendererContext} ctx
+ */
 export function renderMiniSudoku(container, data, ctx) {
   const steps = Array.isArray(data.steps) ? data.steps : [];
   const maxStep = steps.length;
+  /** @type {number | null} */
   let activeDigit = null;
+  /** @type {import("../src/types/games").Position | null} */
   let activeCell = null;
 
   const frame = el("div", { className: "board-frame" });
@@ -11,11 +19,12 @@ export function renderMiniSudoku(container, data, ctx) {
     className: "board-grid",
     style: "grid-template-columns: repeat(6, auto);",
   });
+  /** @type {{ r: number, c: number, node: HTMLElement, isClue: boolean }[]} */
   const cells = [];
 
   for (let r = 0; r < 6; r++) {
     for (let c = 0; c < 6; c++) {
-      const isClue = data.puzzle[r][c] !== 0;
+      const isClue = cellAt(data.puzzle, r, c) !== 0;
       const classes = [
         "board-cell",
         "sudoku-cell",
@@ -28,7 +37,7 @@ export function renderMiniSudoku(container, data, ctx) {
       const node = el("div", { className: classes });
       node.addEventListener("click", () => {
         const shownVal =
-          player.getStep() === maxStep ? data.solution[r][c] : Number(node.textContent || 0);
+          player.getStep() === maxStep ? cellAt(data.solution, r, c) : Number(node.textContent || 0);
         if (!shownVal) return;
         if (
           activeDigit === shownVal &&
@@ -68,6 +77,7 @@ export function renderMiniSudoku(container, data, ctx) {
     onStepChange: syncView,
   });
 
+  /** @type {{ d: number, btn: HTMLButtonElement }[]} */
   const digitButtons = [];
   const digitBar = el("div", {
     className: "digit-bar",
@@ -89,17 +99,17 @@ export function renderMiniSudoku(container, data, ctx) {
     digitBar.appendChild(btn);
   }
 
+  /** @param {number} currentStep */
   function syncView(currentStep) {
     const boardState = data.puzzle.map((row) => row.slice());
-    for (let i = 0; i < currentStep && i < steps.length; i++) {
-      const s = steps[i];
-      boardState[s.row][s.col] = s.value;
+    for (const s of steps.slice(0, currentStep)) {
+      requiredAt(boardState, s.row)[s.col] = s.value;
     }
     const lastStep =
       currentStep > 0 && currentStep <= steps.length ? steps[currentStep - 1] : null;
 
     for (const item of cells) {
-      const val = boardState[item.r][item.c];
+      const val = cellAt(boardState, item.r, item.c);
       item.node.textContent = val ? String(val) : "";
       item.node.classList.remove("match", "peer", "hint-unit", "hint-target");
 

@@ -135,6 +135,7 @@ class TestWebServer(unittest.TestCase):
             "/app.js",
             "/shared.js",
             "/calendar.js",
+            "/renderers/index.js",
             "/renderers/queens.js",
             "/renderers/zip.js",
             "/renderers/mini_sudoku.js",
