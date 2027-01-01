@@ -1,13 +1,15 @@
+import io
 import json
 import unittest
 import urllib.error
 import urllib.request
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
-
-from fastapi.testclient import TestClient
+from unittest.mock import patch
 
 from backend import main as server
 from backend.services import fetchers
+from tests.local_client import local_client
 
 
 class _FakeResponse:
@@ -25,6 +27,40 @@ class _FakeResponse:
         return False
 
 
+class TestLocalAccess(unittest.TestCase):
+    def test_loopback_bindings(self):
+        for args, expected in [
+            ([], "127.0.0.1"),
+            (["--host", "localhost"], "127.0.0.1"),
+            (["--host", "::1"], "::1"),
+        ]:
+            with self.subTest(args=args), patch.object(server.uvicorn, "run") as run:
+                with redirect_stdout(io.StringIO()):
+                    server.main(args)
+                self.assertEqual(run.call_args.kwargs["host"], expected)
+                self.assertFalse(run.call_args.kwargs["proxy_headers"])
+
+    def test_reject_external_bindings(self):
+        for host in ("0.0.0.0", "::", "192.168.1.2", "example.org", ""):
+            with self.subTest(host=host), patch.object(server.uvicorn, "run") as run:
+                with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as error:
+                    server.main(["--host", host])
+                self.assertEqual(error.exception.code, 2)
+                run.assert_not_called()
+
+    def test_reject_remote_peer_even_with_local_headers(self):
+        with local_client(server.app, peer="192.168.1.2") as client:
+            response = client.get("/docs", headers={"X-Forwarded-For": "127.0.0.1"})
+            self.assertEqual(response.status_code, 403)
+
+    def test_local_host_headers(self):
+        with local_client(server.app, peer="::1") as client:
+            for host in ("localhost:8000", "[::1]:8000", "127.0.0.1"):
+                self.assertEqual(client.get("/docs", headers={"Host": host}).status_code, 200)
+            for host in ("localhost.example.org", "example.org", "127.0.0.1:80@other"):
+                self.assertEqual(client.get("/docs", headers={"Host": host}).status_code, 403)
+
+
 class TestWebServer(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -37,7 +73,7 @@ class TestWebServer(unittest.TestCase):
                 "message": "Fake: LinkedIn requires JS/browser.",
             }
 
-        cls.client = TestClient(server.create_app(fetcher=fake_fetcher))
+        cls.client = local_client(server.create_app(fetcher=fake_fetcher))
 
     def test_health_and_openapi_docs(self):
         res = self.client.get("/api/health")
@@ -92,7 +128,7 @@ class TestWebServer(unittest.TestCase):
                 "result": {"game": game_id, "verified": True, "elapsed_ms": calls["count"]},
             }
 
-        c = TestClient(server.create_app(fetcher=counting_fetcher))
+        c = local_client(server.create_app(fetcher=counting_fetcher))
         self.assertEqual(c.get("/api/cache").json()["entries"], {})
         self.assertEqual(c.get("/api/cache").json()["cache_bytes"], 0)
 

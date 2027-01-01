@@ -7,11 +7,10 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from fastapi.testclient import TestClient
-
 from backend.main import create_app
 from backend.services.solver_bridge import PLAYABLE_GAME_ORDER
 from scripts.build_snapshot import build_snapshot, refresh_index, write_snapshot_to_history
+from tests.local_client import local_client
 
 FRONTEND = Path(__file__).resolve().parents[2] / "frontend"
 TSC = FRONTEND / "node_modules/typescript/bin/tsc"
@@ -45,7 +44,7 @@ class FrontendContracts(unittest.TestCase):
                 ("Snapshot", snapshot),
                 ("Snapshot", partial),
             ]
-            with TestClient(create_app(fetcher=partial_fetch)) as client:
+            with local_client(create_app(fetcher=partial_fetch)) as client:
                 cases.append(('ApiResponses["games"]', client.get("/api/games").json()))
                 cases.append(('ApiResponses["sample"]', client.get("/api/sample/queens").json()))
                 for game in PLAYABLE_GAME_ORDER:

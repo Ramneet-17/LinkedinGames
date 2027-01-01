@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 from backend import main as server
 from scripts.desk import create_static_app
 from scripts.build_frontend import FRONTEND, build_pages, compile_profile
+from tests.local_client import local_client
 
 
 @unittest.skipUnless(
@@ -58,7 +59,7 @@ class ProfileTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             output = Path(tmp) / "local"
             compile_profile("local", output)
-            client = TestClient(server.create_app(static_dir=output))
+            client = local_client(server.create_app(static_dir=output))
             html = self.check_assets(client, local=True)
             self.assertIn("textarea", html)
             self.assertNotIn('type="file"', html)

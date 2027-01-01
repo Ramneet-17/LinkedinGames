@@ -21,6 +21,8 @@ npm --prefix frontend run build:local
 uv run --locked uvicorn backend.main:app --reload
 ```
 
+The local API accepts only loopback connections with a local Host header. The backend launcher binds to `127.0.0.1` by default, maps `localhost` to that address and accepts `::1` for IPv6.
+
 Open `http://127.0.0.1:8000` (interactive OpenAPI docs at `http://127.0.0.1:8000/docs`).
 
 To change the port, run
