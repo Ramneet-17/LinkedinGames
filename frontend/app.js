@@ -1,6 +1,6 @@
 /* Frontend controller for Puzzle Desk (LinkedIn Games Solvers).
  * Zero browser persistence: NO localStorage, NO sessionStorage, NO cookies, NO IndexedDB.
- * Board renderers live under ./renderers/*.js and share ./src/shared.
+ * Board renderers live under ./src/renderers/*.ts and share ./src/shared.
  */
 
 import {
@@ -13,7 +13,7 @@ import {
   requireElement,
   el,
 } from "./src/shared";
-import { RENDERERS } from "./renderers/index.js";
+import { RENDERERS } from "./src/renderers/index";
 
 /** @type {import("./src/types/app").AppState} */
 const state = {

@@ -1,4 +1,5 @@
-// @ts-check
+import type { TangoResult } from "../types/games";
+import type { RendererContext } from "../types/ui";
 import {
   cellAt,
   requiredAt,
@@ -6,7 +7,7 @@ import {
   TANGO_SUN_SVG,
   createStepController,
   el,
-} from "../src/shared";
+} from "../shared";
 
 const KIND_LABELS = {
   edge: "Edge rule",
@@ -15,12 +16,7 @@ const KIND_LABELS = {
   deduction: "Deduction",
 };
 
-/**
- * @param {HTMLElement} container
- * @param {import("../src/types/games").TangoResult} data
- * @param {import("../src/types/ui").RendererContext} ctx
- */
-export function renderTango(container, data, ctx) {
+export function renderTango(container: HTMLElement, data: TangoResult, ctx: RendererContext) {
   const n = data.size;
   const cellSize = window.innerWidth <= 600 ? 44 : Math.min(62, Math.floor(460 / n));
   const steps = Array.isArray(data.steps) ? data.steps : [];
@@ -32,8 +28,7 @@ export function renderTango(container, data, ctx) {
     className: "board-grid",
     style: `grid-template-columns: repeat(${n}, ${cellSize}px);`,
   });
-  /** @type {{ r: number, c: number, node: HTMLElement }[]} */
-  const cells = [];
+  const cells: { r: number; c: number; node: HTMLElement }[] = [];
 
   for (let r = 0; r < n; r++) {
     for (let c = 0; c < n; c++) {
@@ -94,8 +89,7 @@ export function renderTango(container, data, ctx) {
     onStepChange: syncView,
   });
 
-  /** @param {number} currentStep */
-  function syncView(currentStep) {
+  function syncView(currentStep: number) {
     const boardState = data.puzzle.map((row) => row.slice());
     for (const s of steps.slice(0, currentStep)) {
       requiredAt(boardState, s.row)[s.col] = s.value;

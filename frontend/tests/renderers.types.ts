@@ -1,4 +1,4 @@
-import { RENDERERS } from "../renderers/index.js";
+import { RENDERERS } from "../src/renderers/index";
 import type { Renderers } from "../src/types/ui";
 import type { ResultFor } from "../src/types/games";
 

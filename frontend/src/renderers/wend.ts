@@ -1,21 +1,15 @@
-// @ts-check
-import { cellAt, requiredAt, REGION_VARS, WEND_PATH_VARS, el } from "../src/shared";
+import type { WendResult } from "../types/games";
+import { cellAt, requiredAt, REGION_VARS, WEND_PATH_VARS, el } from "../shared";
 
-/**
- * @param {HTMLElement} container
- * @param {import("../src/types/games").WendResult} data
- */
-export function renderWend(container, data) {
+export function renderWend(container: HTMLElement, data: WendResult) {
   const { rows, cols, grid, words } = data;
   const maxDim = Math.max(rows, cols);
   const cellSize = window.innerWidth <= 600 ? 38 : Math.min(62, Math.floor(480 / maxDim));
-  /** @type {Map<string, number>} */
-  const owner = new Map();
+  const owner: Map<string, number> = new Map();
   words.forEach((w, idx) => {
     for (const [r, c] of w.path) owner.set(`${r},${c}`, idx);
   });
-  /** @type {number | null} */
-  let focusIdx = null;
+  let focusIdx: number | null = null;
 
   const frame = el("div", { className: "board-frame" });
   const wrap = el("div", { className: "svg-board-wrap" });
@@ -24,8 +18,7 @@ export function renderWend(container, data) {
     style: `grid-template-columns: repeat(${cols}, ${cellSize}px);`,
   });
 
-  /** @type {{ idx: number, letter: HTMLElement | null }[]} */
-  const cellNodes = [];
+  const cellNodes: { idx: number; letter: HTMLElement | null }[] = [];
   for (let r = 0; r < rows; r++) {
     for (let c = 0; c < cols; c++) {
       const ch = cellAt(grid, r, c);
@@ -55,8 +48,7 @@ export function renderWend(container, data) {
   svg.setAttribute("height", String(rows * cellSize));
   svg.setAttribute("viewBox", `0 0 ${cols * cellSize} ${rows * cellSize}`);
 
-  /** @type {SVGGElement[]} */
-  const pathGroups = [];
+  const pathGroups: SVGGElement[] = [];
   words.forEach((w, idx) => {
     const color = requiredAt(WEND_PATH_VARS, idx % WEND_PATH_VARS.length);
     const g = document.createElementNS(svgNS, "g");
@@ -105,8 +97,7 @@ export function renderWend(container, data) {
     })
   );
 
-  /** @param {number | null} idx */
-  function setFocus(idx) {
+  function setFocus(idx: number | null) {
     focusIdx = idx;
     cellNodes.forEach(({ idx: ownerIdx, letter }) => {
       if (letter) {

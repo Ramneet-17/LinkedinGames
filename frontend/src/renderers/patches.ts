@@ -1,19 +1,14 @@
-// @ts-check
-import { requiredAt, PATCH_SHAPE_SVGS, REGION_VARS, el } from "../src/shared";
+import type { PatchesResult } from "../types/games";
+import { requiredAt, PATCH_SHAPE_SVGS, REGION_VARS, el } from "../shared";
 
 const SHAPE_LABELS = { square: "Square", wide: "Wide", tall: "Tall", any: "Any" };
 
-/**
- * @param {HTMLElement} container
- * @param {import("../src/types/games").PatchesResult} data
- */
-export function renderPatches(container, data) {
+export function renderPatches(container: HTMLElement, data: PatchesResult) {
   const { rows, cols, rects } = data;
   const maxDim = Math.max(rows, cols);
   const cellSize = window.innerWidth <= 600 ? 38 : Math.min(62, Math.floor(480 / maxDim));
   const gap = 3;
-  /** @type {number | null} */
-  let activeIdx = null;
+  let activeIdx: number | null = null;
 
   const canvas = el("div", { className: "patches-canvas" });
   const inner = el("div", {
@@ -21,10 +16,8 @@ export function renderPatches(container, data) {
     style: `width:${cols * cellSize + gap}px;height:${rows * cellSize + gap}px;`,
   });
 
-  /** @type {HTMLElement[]} */
-  const islands = [];
-  /** @type {HTMLElement[]} */
-  const chips = [];
+  const islands: HTMLElement[] = [];
+  const chips: HTMLElement[] = [];
 
   rects.forEach((rect, idx) => {
     const color = requiredAt(REGION_VARS, idx % REGION_VARS.length);
@@ -83,8 +76,7 @@ export function renderPatches(container, data) {
     chips.push(chip);
   });
 
-  /** @param {number | null} idx */
-  function setFocus(idx) {
+  function setFocus(idx: number | null) {
     activeIdx = idx;
     islands.forEach((node, i) => {
       node.classList.toggle("active", activeIdx === i);

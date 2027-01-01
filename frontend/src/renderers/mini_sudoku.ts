@@ -1,26 +1,19 @@
-// @ts-check
-import { cellAt, requiredAt, createStepController, el } from "../src/shared";
+import type { MiniSudokuResult, Position } from "../types/games";
+import type { RendererContext } from "../types/ui";
+import { cellAt, requiredAt, createStepController, el } from "../shared";
 
-/**
- * @param {HTMLElement} container
- * @param {import("../src/types/games").MiniSudokuResult} data
- * @param {import("../src/types/ui").RendererContext} ctx
- */
-export function renderMiniSudoku(container, data, ctx) {
+export function renderMiniSudoku(container: HTMLElement, data: MiniSudokuResult, ctx: RendererContext) {
   const steps = Array.isArray(data.steps) ? data.steps : [];
   const maxStep = steps.length;
-  /** @type {number | null} */
-  let activeDigit = null;
-  /** @type {import("../src/types/games").Position | null} */
-  let activeCell = null;
+  let activeDigit: number | null = null;
+  let activeCell: Position | null = null;
 
   const frame = el("div", { className: "board-frame" });
   const board = el("div", {
     className: "board-grid",
     style: "grid-template-columns: repeat(6, auto);",
   });
-  /** @type {{ r: number, c: number, node: HTMLElement, isClue: boolean }[]} */
-  const cells = [];
+  const cells: { r: number; c: number; node: HTMLElement; isClue: boolean }[] = [];
 
   for (let r = 0; r < 6; r++) {
     for (let c = 0; c < 6; c++) {
@@ -77,8 +70,7 @@ export function renderMiniSudoku(container, data, ctx) {
     onStepChange: syncView,
   });
 
-  /** @type {{ d: number, btn: HTMLButtonElement }[]} */
-  const digitButtons = [];
+  const digitButtons: { d: number; btn: HTMLButtonElement }[] = [];
   const digitBar = el("div", {
     className: "digit-bar",
     role: "group",
@@ -99,8 +91,7 @@ export function renderMiniSudoku(container, data, ctx) {
     digitBar.appendChild(btn);
   }
 
-  /** @param {number} currentStep */
-  function syncView(currentStep) {
+  function syncView(currentStep: number) {
     const boardState = data.puzzle.map((row) => row.slice());
     for (const s of steps.slice(0, currentStep)) {
       requiredAt(boardState, s.row)[s.col] = s.value;
