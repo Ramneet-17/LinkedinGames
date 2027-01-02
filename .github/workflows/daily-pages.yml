@@ -2,8 +2,10 @@ name: Daily Fetch & Publish GitHub Pages
 
 on:
   schedule:
-    # Runs daily at 01:15 UTC (~06:45 IST) shortly after puzzle rollover.
-    - cron: "15 1 * * *"
+    # LinkedIn resets daily at 00:00 PT (08:00 UTC PST / 07:00 UTC PDT).
+    # Primary run at 08:05 UTC (13:35 IST), plus off-peak catch-up at 09:43 UTC (15:13 IST).
+    - cron: "5 8 * * *"
+    - cron: "43 9 * * *"
   workflow_dispatch:
   push:
     branches: ["main"]

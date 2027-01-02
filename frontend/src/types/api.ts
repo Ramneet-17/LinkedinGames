@@ -25,6 +25,7 @@ export type SolveResponse =
 export type Entries<Source extends string> = {
   [G in PlayableGame]?: {
     source: Source;
+    number?: number;
     result: ResultFor<G>;
     inputText?: string;
   };
