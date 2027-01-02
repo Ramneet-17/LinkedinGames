@@ -42,7 +42,7 @@ def create_app(
             "Stateless on disk, RAM-only session API for solving Queens, Zip, Mini Sudoku, "
             "Patches, Wend, Sumbreak, and Tango using incognito guest fetches or manual board input."
         ),
-        version="2.0.0",
+        version="2.1.0",
     )
 
     # Strictly in-process RAM cache (never written to disk; wiped on server restart or flush).

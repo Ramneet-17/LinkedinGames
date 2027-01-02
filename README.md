@@ -1,6 +1,6 @@
 # Puzzle Desk — LinkedIn Games Solvers
 
-![Release](https://img.shields.io/badge/release-v2.0.0-101828)
+![Release](https://img.shields.io/badge/release-v2.1.0-101828)
 ![Live Site](https://img.shields.io/badge/demo-GitHub%20Pages-0b8a5b)
 ![Python](https://img.shields.io/badge/python-3.11%2B-0066ff)
 
@@ -35,9 +35,9 @@ Every solver runs independently with its own `verify_solution()` check, unit tes
 - **Privacy and zero disk storage:** No database, no SQLite, no saved puzzle files, no cookies, no `localStorage`, no `sessionStorage`, and no `IndexedDB`. Every API response sets `Cache-Control: no-store`.
 - **RAM-only session cache:** Solved puzzles live strictly in server memory (with live byte usage shown in the header). Normal page refreshes keep them; **Clear cache**, hard refresh (`⌘⇧R` / `Ctrl+Shift+R`), or restarting the server flushes them.
 - **Local-only API boundary:** FastAPI binds exclusively to loopback addresses (`127.0.0.1`, `localhost`, `::1`), disables proxy header trust, and validates a local `Host` header on every request.
-- **Incognito guest fetching:** Classic views (**Queens**, **Zip**, **Mini Sudoku**, **Tango**) load in headless incognito Chrome with a throwaway profile; SDUI views (**Patches**, **Wend**, **Sumbreak**) read the rendered guest board via local CDP.
+- **Incognito guest fetching:** Classic views (**Queens**, **Zip**, **Mini Sudoku**, **Tango**) load in headless incognito Chrome with a throwaway profile and wait via CDP for each board's rendered cells; SDUI views (**Patches**, **Wend**, **Sumbreak**) read the rendered guest board via local CDP.
 - **Verified solutions:** Every solver independently verifies all game constraints and reports uniqueness where applicable.
-- **Responsive TypeScript UI:** Full-width desktop layout with sidebar navigation and a mobile layout featuring a slide-out games drawer, compact SVG header actions, viewport-fitted answer boards, centered calendar popover, dark/light themes, keyboard shortcuts (`[`, `]`, `Esc`, `←`, `→`, `Space`), and one-click answer copy.
+- **Responsive TypeScript UI:** Full-width desktop layout with sidebar navigation and a mobile layout featuring a slide-out games drawer, compact SVG header actions, viewport-fitted answer boards, centered calendar popover, daily puzzle edition numbers (`#976`, `#508`, etc.) on static snapshots, dark/light themes, keyboard shortcuts (`[`, `]`, `Esc`, `←`, `→`, `Space`), and one-click answer copy.
 
 ---
 
@@ -153,7 +153,7 @@ uv run desk test -v
 
 Two scheduled workflows keep [ramneet-17.github.io/LinkedinGames](https://ramneet-17.github.io/LinkedinGames/) updated on an orphan `snapshots` branch so `main` stays free of generated data:
 
-1. **Daily Fetch & Publish (`.github/workflows/daily-pages.yml`, `08:05 UTC` / `13:35 IST` + catch-up `09:43 UTC` / `15:13 IST`):** Fetches today's puzzles after LinkedIn's `00:00 PT` rollover using headless incognito Chrome (with CDP render wait for Mini Sudoku and retry-once handling for transient failures), keys snapshots by `America/Los_Angeles` date with edition numbers, skips writing duplicate pre-rollover snapshots, preserves previously verified same-day live entries, writes minified `history/YYYY-MM-DD.json` plus `index.json`, and deploys the static `dist/pages/` build.
+1. **Daily Fetch & Publish (`.github/workflows/daily-pages.yml`, `08:05 UTC` / `13:35 IST` + catch-up `09:43 UTC` / `15:13 IST`):** Fetches today's puzzles after LinkedIn's `00:00 PT` rollover using headless incognito Chrome with CDP DOM-ready waits for all four classic games and retry-once handling for transient failures. Snapshots are keyed by `America/Los_Angeles` date with edition numbers, skip re-fetching games already verified for the day (override with `--force`), ignore pre-rollover duplicates, preserve verified entries on fallback, write minified `history/YYYY-MM-DD.json` plus `index.json`, and deploy the static `dist/pages/` build.
 2. **Prune History (`.github/workflows/prune-history.yml`, `10:29 UTC` / `15:59 IST`):** Removes snapshots older than 365 days, refreshes `index.json`, and redeploys Pages when files are pruned.
 
 Both workflows enforce least-privilege security: top-level `permissions: {}`, full commit-SHA pinning on every action, and three isolated jobs:
