@@ -200,7 +200,12 @@ function renderGamesGrid() {
               html: GAME_ICONS[game.id] || "",
             }),
             el("div", { className: "card-meta" }, [
-              el("h3", { text: game.name }),
+              el("h3", {}, [
+                document.createTextNode(game.name),
+                ...(cached?.number != null
+                  ? [el("span", { className: "card-num", text: `#${cached.number}` })]
+                  : []),
+              ]),
               el("p", { text: game.tagline }),
             ]),
           ]),
@@ -366,6 +371,16 @@ function openStage(gameId: PlayableGame, { focusInput = false, showCached = true
   requireElement("#ws-linkedin-link", HTMLAnchorElement).href = game.url;
 
   const cached = state.solutions[gameId];
+  const numBadge = document.getElementById("ws-number-badge");
+  if (numBadge) {
+    if (showCached && cached?.number != null) {
+      numBadge.textContent = `#${cached.number}`;
+      numBadge.className = "badge badge-num";
+    } else {
+      numBadge.textContent = "";
+      numBadge.className = "badge badge-num hidden";
+    }
+  }
   profile.prepareBoard?.(game, showCached ? cached : undefined, focusInput);
   if (showCached && cached) {
     showNotice(null, "");

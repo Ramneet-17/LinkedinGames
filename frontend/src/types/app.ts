@@ -5,6 +5,7 @@ import type { Snapshot } from "./snapshot";
 export type Game = Extract<GameInfo, { coming_soon: false }>;
 export interface Solution {
   source: "sample" | "custom" | "linkedin_live";
+  number?: number;
   result: PuzzleResult;
   inputText?: string;
 }
