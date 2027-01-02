@@ -153,8 +153,8 @@ uv run desk test -v
 
 Two scheduled workflows keep [ramneet-17.github.io/LinkedinGames](https://ramneet-17.github.io/LinkedinGames/) updated on an orphan `snapshots` branch so `main` stays free of generated data:
 
-1. **Daily Fetch & Publish (`.github/workflows/daily-pages.yml`, `01:15 UTC`):** Fetches today's puzzles in headless incognito Chrome with retry-once handling for transient network or empty-DOM failures, preserves previously verified same-day live entries, writes minified `history/YYYY-MM-DD.json` plus `index.json`, and deploys the static `dist/pages/` build.
-2. **Prune History (`.github/workflows/prune-history.yml`, `02:30 UTC`):** Removes snapshots older than 365 days, refreshes `index.json`, and redeploys Pages when files are pruned.
+1. **Daily Fetch & Publish (`.github/workflows/daily-pages.yml`, `08:05 UTC` / `13:35 IST` + catch-up `09:43 UTC` / `15:13 IST`):** Fetches today's puzzles after LinkedIn's `00:00 PT` rollover using headless incognito Chrome (with CDP render wait for Mini Sudoku and retry-once handling for transient failures), keys snapshots by `America/Los_Angeles` date with edition numbers, skips writing duplicate pre-rollover snapshots, preserves previously verified same-day live entries, writes minified `history/YYYY-MM-DD.json` plus `index.json`, and deploys the static `dist/pages/` build.
+2. **Prune History (`.github/workflows/prune-history.yml`, `10:29 UTC` / `15:59 IST`):** Removes snapshots older than 365 days, refreshes `index.json`, and redeploys Pages when files are pruned.
 
 Both workflows enforce least-privilege security: top-level `permissions: {}`, full commit-SHA pinning on every action, and three isolated jobs:
 

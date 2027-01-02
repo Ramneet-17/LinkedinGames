@@ -2,8 +2,8 @@ name: Prune Old Puzzle History (Keep 1 Year)
 
 on:
   schedule:
-    # Runs daily at 02:30 UTC after the daily fetch workflow.
-    - cron: "30 2 * * *"
+    # Runs daily at 10:29 UTC (~15:59 IST) after the daily fetch and catch-up slots.
+    - cron: "29 10 * * *"
   workflow_dispatch:
 
 permissions: {}

@@ -119,7 +119,102 @@ def _find_chrome() -> Optional[str]:
     return None
 
 
-def dump_incognito_dom(url: str, timeout: float = CHROME_TIMEOUT_SECONDS) -> str:
+def _dump_dom_via_cdp(
+    chrome: str,
+    url: str,
+    ready_js: str,
+    timeout: float = CHROME_TIMEOUT_SECONDS,
+) -> str:
+    """Render a public URL in incognito Chrome and wait until `ready_js` is truthy."""
+    with tempfile.TemporaryDirectory(prefix="li_games_incog_") as tmpdir:
+        proc = subprocess.Popen(
+            [
+                chrome,
+                "--headless=new",
+                "--incognito",
+                f"--user-data-dir={tmpdir}",
+                "--remote-debugging-port=0",
+                "--no-first-run",
+                "--no-default-browser-check",
+                "--disable-gpu",
+                "--disable-dev-shm-usage",
+                "--disable-extensions",
+                "--disable-sync",
+                "--window-size=1280,900",
+                url,
+            ],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        sock: Optional[socket.socket] = None
+        try:
+            port_file = Path(tmpdir) / "DevToolsActivePort"
+            port_deadline = time.monotonic() + min(timeout, 10.0)
+            while time.monotonic() < port_deadline and not port_file.exists():
+                time.sleep(0.1)
+            if not port_file.exists():
+                raise RuntimeError("Incognito Chrome did not expose DevToolsActivePort.")
+
+            port = int(port_file.read_text(encoding="utf-8").splitlines()[0])
+            with urllib.request.urlopen(f"http://127.0.0.1:{port}/json/list", timeout=5) as resp:
+                targets = json.loads(resp.read().decode("utf-8"))
+            page = next((t for t in targets if t.get("type") == "page"), None)
+            if not page:
+                raise RuntimeError("No browser page target found.")
+
+            ws_path = "/" + page["webSocketDebuggerUrl"].split("/", 3)[3]
+            sock = socket.create_connection(("127.0.0.1", port), timeout=timeout)
+            ws_key = base64.b64encode(os.urandom(16)).decode("ascii")
+            handshake = (
+                f"GET {ws_path} HTTP/1.1\r\n"
+                f"Host: 127.0.0.1:{port}\r\n"
+                "Upgrade: websocket\r\n"
+                "Connection: Upgrade\r\n"
+                f"Sec-WebSocket-Key: {ws_key}\r\n"
+                "Sec-WebSocket-Version: 13\r\n\r\n"
+            )
+            sock.sendall(handshake.encode("ascii"))
+            buf = b""
+            while b"\r\n\r\n" not in buf:
+                buf += sock.recv(4096)
+
+            msg_id = 1
+            deadline = time.monotonic() + timeout
+            while time.monotonic() < deadline:
+                state = _cdp_eval(
+                    sock,
+                    msg_id,
+                    f"(() => {{ if ({ready_js}) return 'ready'; "
+                    "const t = (document.title || '').toLowerCase(); "
+                    "if (/security verification|captcha|just a moment|sign in|log in/.test(t)) return 'gate'; "
+                    "return 'wait'; })()",
+                )
+                msg_id += 1
+                if state in ("ready", "gate"):
+                    break
+                time.sleep(0.4)
+
+            dom = _cdp_eval(sock, msg_id, "document.documentElement.outerHTML")
+            return str(dom or "")
+        finally:
+            if sock is not None:
+                try:
+                    sock.close()
+                except OSError:
+                    pass
+            proc.terminate()
+            try:
+                proc.wait(timeout=5)
+            except Exception:
+                proc.kill()
+
+
+def dump_incognito_dom(
+    url: str,
+    timeout: float = CHROME_TIMEOUT_SECONDS,
+    *,
+    ready_js: Optional[str] = None,
+) -> str:
     """Render a public URL in a throwaway incognito headless Chrome profile.
 
     No user profile, cookies, saved credentials, or browser state are reused;
@@ -128,6 +223,8 @@ def dump_incognito_dom(url: str, timeout: float = CHROME_TIMEOUT_SECONDS) -> str
     chrome = _find_chrome()
     if not chrome:
         raise FileNotFoundError("Google Chrome / Chromium binary not found on this machine.")
+    if ready_js:
+        return _dump_dom_via_cdp(chrome, url, ready_js, timeout=timeout)
     with tempfile.TemporaryDirectory(prefix="li_games_incog_") as tmpdir:
         proc = subprocess.run(
             [
@@ -426,6 +523,12 @@ _DOM_PARSERS: Dict[str, Callable[[str], str]] = {
     "zip": parse_zip_dom,
     "mini-sudoku": parse_mini_sudoku_dom,
     "tango": parse_tango_dom,
+}
+
+_DOM_READY_JS: Dict[str, str] = {
+    "mini-sudoku": (
+        'document.querySelectorAll("div.sudoku-cell[data-cell-idx] .sudoku-cell-content").length === 36'
+    ),
 }
 
 
@@ -789,7 +892,10 @@ def fetch_linkedin_puzzle(
     if game_id in LIVE_VIEW_URLS and game_id in _DOM_PARSERS:
         target_url = LIVE_VIEW_URLS[game_id]
         try:
-            dom = dom_fetcher(target_url)
+            if dom_fetcher is dump_incognito_dom and game_id in _DOM_READY_JS:
+                dom = dump_incognito_dom(target_url, ready_js=_DOM_READY_JS[game_id])
+            else:
+                dom = dom_fetcher(target_url)
         except FileNotFoundError as exc:
             return {
                 "ok": False,

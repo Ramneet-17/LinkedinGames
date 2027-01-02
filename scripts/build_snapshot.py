@@ -14,9 +14,10 @@ from __future__ import annotations
 import argparse
 import json
 import time
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
+from zoneinfo import ZoneInfo
 
 from backend.services.fetchers import fetch_linkedin_puzzle
 from backend.services.solver_bridge import (
@@ -28,6 +29,33 @@ from backend.services.solver_bridge import (
 )
 
 DEFAULT_DATA_DIR = Path(__file__).resolve().parents[1] / "build" / "snapshots"
+PUZZLE_TZ = ZoneInfo("America/Los_Angeles")
+EDITION_ANCHOR_DATE = date(2027, 1, 1)
+EDITION_ANCHORS: Dict[str, int] = {
+    "queens": 976,
+    "zip": 655,
+    "mini-sudoku": 508,
+    "patches": 290,
+    "wend": 207,
+    "sumbreak": 45,
+    "tango": 816,
+}
+
+
+def pacific_today(now: Optional[datetime] = None) -> str:
+    """Return the active LinkedIn puzzle date in Pacific Time (resets 00:00 PT)."""
+    ref = now if now is not None else datetime.now(timezone.utc)
+    if ref.tzinfo is None:
+        ref = ref.replace(tzinfo=timezone.utc)
+    return ref.astimezone(PUZZLE_TZ).strftime("%Y-%m-%d")
+
+
+def edition_number(game_id: str, day_str: str) -> Optional[int]:
+    """Compute a game's daily edition number relative to the 2027-01-01 PT anchor."""
+    anchor = EDITION_ANCHORS.get(game_id)
+    if anchor is None or not _is_iso_date(day_str):
+        return None
+    return anchor + (date.fromisoformat(day_str) - EDITION_ANCHOR_DATE).days
 
 
 def _games_metadata() -> List[Dict[str, Any]]:
@@ -49,9 +77,16 @@ def _dump_compact(payload: Dict[str, Any]) -> str:
     return json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
 
 
-def _compact_entry(source: str, result: Dict[str, Any], input_text: str) -> Dict[str, Any]:
+def _compact_entry(
+    source: str,
+    result: Dict[str, Any],
+    input_text: str,
+    number: Optional[int] = None,
+) -> Dict[str, Any]:
     """Keep everything the renderers need without wasting bytes on unused fields."""
     entry: Dict[str, Any] = {"source": source, "result": result}
+    if number is not None:
+        entry["number"] = number
     if input_text:
         entry["inputText"] = input_text
     return entry
@@ -122,6 +157,45 @@ def _merge_same_day_live_entries(
     return merged, preserved
 
 
+def _find_previous_live_snapshot(data_dir: Path, day: str) -> Optional[Dict[str, Any]]:
+    history_dir = data_dir / "history"
+    if not history_dir.is_dir():
+        return None
+    prev_paths = sorted(
+        (p for p in history_dir.glob("*.json") if _is_iso_date(p.stem) and p.stem < day),
+        key=lambda p: p.stem,
+        reverse=True,
+    )
+    for path in prev_paths:
+        data = _load_existing_snapshot(path)
+        if data and data.get("kind") == "live":
+            return data
+    return None
+
+
+def is_stale_rollover(
+    snapshot: Dict[str, Any],
+    previous: Optional[Dict[str, Any]],
+) -> bool:
+    """Return True when every fetched live board still matches the previous day's snapshot."""
+    if not previous or snapshot.get("kind") != "live" or previous.get("kind") != "live":
+        return False
+    cur_entries = snapshot.get("entries") or {}
+    prev_entries = previous.get("entries") or {}
+    compared = 0
+    for gid, entry in cur_entries.items():
+        if not isinstance(entry, dict):
+            continue
+        cur_input = entry.get("inputText")
+        if not cur_input:
+            continue
+        compared += 1
+        prev_entry = prev_entries.get(gid)
+        if not isinstance(prev_entry, dict) or prev_entry.get("inputText") != cur_input:
+            return False
+    return compared > 0
+
+
 def build_snapshot(
     fetcher: Callable[[str], Dict[str, Any]] = fetch_linkedin_puzzle,
     *,
@@ -132,7 +206,7 @@ def build_snapshot(
 ) -> Dict[str, Any]:
     """Build a single compact daily snapshot without crashing on individual failures."""
     now = datetime.now(timezone.utc)
-    day = date_str or now.strftime("%Y-%m-%d")
+    day = date_str or pacific_today(now)
     entries: Dict[str, Dict[str, Any]] = {}
     errors: Dict[str, Dict[str, str]] = {}
     max_attempts = 1 + max(0, retries)
@@ -159,6 +233,7 @@ def build_snapshot(
                         str(outcome.get("source", "linkedin_live")),
                         outcome["result"],
                         str(outcome.get("puzzle_text", "")),
+                        number=edition_number(gid, day),
                     )
                     break
                 status = str(outcome.get("status", "unavailable"))
@@ -239,7 +314,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument(
         "--date",
         default=None,
-        help="Override snapshot date (YYYY-MM-DD, defaults to UTC today).",
+        help="Override snapshot date (YYYY-MM-DD, defaults to Pacific Time today).",
     )
     parser.add_argument(
         "--samples-only",
@@ -264,6 +339,14 @@ def main(argv: Optional[List[str]] = None) -> int:
     )
     existing = _load_existing_snapshot(data_dir / "history" / f"{snapshot['date']}.json")
     merged, preserved = _merge_same_day_live_entries(snapshot, existing)
+    if not args.samples_only and not existing:
+        previous = _find_previous_live_snapshot(data_dir, merged["date"])
+        if is_stale_rollover(merged, previous):
+            print(
+                f"STALE: all {len(merged['entries'])} fetched boards for {merged['date']} "
+                f"still match {previous['date']}; LinkedIn has not rolled over yet. Skipping write."
+            )
+            return 0
     preserved_set = set(preserved)
     day_path = write_snapshot_to_history(data_dir, merged)
 

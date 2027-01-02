@@ -680,6 +680,64 @@ class TestWebServer(unittest.TestCase):
             after_live = json.loads(day_path.read_text(encoding="utf-8"))
             self.assertNotIn("mini-sudoku", after_live["entries"])
 
+    def test_pacific_date_edition_numbers_and_stale_rollover_guard(self):
+        from datetime import datetime, timezone
+        from scripts import build_snapshot
+
+        # 07:07 UTC is still 23:07 PST on Jan 1; 08:05 UTC is 00:05 PST on Jan 2.
+        self.assertEqual(
+            build_snapshot.pacific_today(datetime(2027, 1, 2, 7, 7, tzinfo=timezone.utc)),
+            "2027-01-01",
+        )
+        self.assertEqual(
+            build_snapshot.pacific_today(datetime(2027, 1, 2, 8, 5, tzinfo=timezone.utc)),
+            "2027-01-02",
+        )
+        self.assertEqual(build_snapshot.edition_number("mini-sudoku", "2027-01-01"), 508)
+        self.assertEqual(build_snapshot.edition_number("mini-sudoku", "2027-01-02"), 509)
+        self.assertEqual(build_snapshot.edition_number("queens", "2027-01-01"), 976)
+
+        def static_fetcher(game_id: str):
+            return {
+                "ok": True,
+                "source": "linkedin_live",
+                "puzzle_text": f"board-{game_id}-v1",
+                "result": {"game": game_id, "verified": True, "elapsed_ms": 1.0},
+            }
+
+        jan1 = build_snapshot.build_snapshot(fetcher=static_fetcher, date_str="2027-01-01")
+        self.assertEqual(jan1["entries"]["mini-sudoku"]["number"], 508)
+        jan2_stale = build_snapshot.build_snapshot(fetcher=static_fetcher, date_str="2027-01-02")
+        self.assertEqual(jan2_stale["entries"]["mini-sudoku"]["number"], 509)
+        self.assertTrue(build_snapshot.is_stale_rollover(jan2_stale, jan1))
+
+        def fresh_fetcher(game_id: str):
+            suffix = "v2" if game_id == "mini-sudoku" else "v1"
+            return {
+                "ok": True,
+                "source": "linkedin_live",
+                "puzzle_text": f"board-{game_id}-{suffix}",
+                "result": {"game": game_id, "verified": True, "elapsed_ms": 1.0},
+            }
+
+        jan2_fresh = build_snapshot.build_snapshot(fetcher=fresh_fetcher, date_str="2027-01-02")
+        self.assertFalse(build_snapshot.is_stale_rollover(jan2_fresh, jan1))
+
+    def test_mini_sudoku_uses_cdp_ready_wait(self):
+        captured = {}
+
+        def fake_dump(url, timeout=30.0, *, ready_js=None):
+            captured["url"] = url
+            captured["ready_js"] = ready_js
+            return ""
+
+        with patch.object(fetchers, "dump_incognito_dom", side_effect=fake_dump):
+            fetchers.fetch_linkedin_puzzle(
+                "mini-sudoku", dom_fetcher=fetchers.dump_incognito_dom
+            )
+        self.assertIn("mini-sudoku", captured["url"])
+        self.assertIn("sudoku-cell-content", captured["ready_js"])
+
 
 if __name__ == "__main__":
     unittest.main()
