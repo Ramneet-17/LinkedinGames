@@ -147,9 +147,26 @@ class TestSumbreakSolver(unittest.TestCase):
             self.assertEqual(solutions, [[((0, 0), (0, 1))]])
             self.assertTrue(verify_solution(grid, solutions[0], expected_value=expected))
 
-        # Wildcard cannot initiate onto another wildcard or number
+        # Wildcard cannot merge onto another wildcard, but can drag onto a number tile.
         self.assertIsNone(apply_move(("*", 2), ("+", 3)))
-        self.assertIsNone(apply_move(("*", 2), 4))
+        self.assertEqual(apply_move(("*", 2), 4), 8)
+        self.assertEqual(apply_move(("+", 2), 6), 8)
+        self.assertEqual(apply_move(("-", 1), 3), 2)
+
+    def test_operator_dragged_onto_number_jan2_live_board(self):
+        # 2027-01-02 live LinkedIn Sumbreak board: requires dragging +k onto numbers.
+        grid = parse_grid(
+            """
+            1 1 +1
+            +2 3 3
+            2 2 +1
+            +2 7 7
+            """
+        )
+        final_value, solutions = solve(grid)
+        self.assertEqual(final_value, 32)
+        self.assertEqual(len(solutions[0]), 11)
+        self.assertTrue(verify_solution(grid, solutions[0], expected_value=32))
 
     def test_result_zero_and_negative_not_confused_with_empty(self):
         grid = parse_grid("1 -1 0")

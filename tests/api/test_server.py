@@ -723,20 +723,29 @@ class TestWebServer(unittest.TestCase):
         jan2_fresh = build_snapshot.build_snapshot(fetcher=fresh_fetcher, date_str="2027-01-02")
         self.assertFalse(build_snapshot.is_stale_rollover(jan2_fresh, jan1))
 
-    def test_mini_sudoku_uses_cdp_ready_wait(self):
-        captured = {}
+    def test_classic_games_use_cdp_ready_wait(self):
+        expected_markers = {
+            "queens": "queens-cell-with-border",
+            "zip": "trail-cell-content",
+            "mini-sudoku": "sudoku-cell-content",
+            "tango": "lotka-cell",
+        }
+        for game_id, marker in expected_markers.items():
+            captured = {}
 
-        def fake_dump(url, timeout=30.0, *, ready_js=None):
-            captured["url"] = url
-            captured["ready_js"] = ready_js
-            return ""
+            def fake_dump(url, timeout=30.0, *, ready_js=None):
+                captured["url"] = url
+                captured["ready_js"] = ready_js
+                return ""
 
-        with patch.object(fetchers, "dump_incognito_dom", side_effect=fake_dump):
-            fetchers.fetch_linkedin_puzzle(
-                "mini-sudoku", dom_fetcher=fetchers.dump_incognito_dom
-            )
-        self.assertIn("mini-sudoku", captured["url"])
-        self.assertIn("sudoku-cell-content", captured["ready_js"])
+            with self.subTest(game_id=game_id), patch.object(
+                fetchers, "dump_incognito_dom", side_effect=fake_dump
+            ):
+                fetchers.fetch_linkedin_puzzle(
+                    game_id, dom_fetcher=fetchers.dump_incognito_dom
+                )
+            self.assertIn(game_id, captured["url"])
+            self.assertIn(marker, captured["ready_js"])
 
 
 if __name__ == "__main__":
