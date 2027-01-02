@@ -526,9 +526,22 @@ _DOM_PARSERS: Dict[str, Callable[[str], str]] = {
 }
 
 _DOM_READY_JS: Dict[str, str] = {
+    "queens": (
+        '(() => { const n = document.querySelectorAll('
+        '\'div.queens-cell-with-border[data-cell-idx][class*="cell-color-"]\').length; '
+        "const s = Math.round(Math.sqrt(n)); return n >= 16 && s * s === n; })()"
+    ),
+    "zip": (
+        '(() => { const g = document.querySelector("div.trail-grid"); if (!g) return false; '
+        'const m = (g.getAttribute("style") || "").match(/--rows:\\s*(\\d+);\\s*--cols:\\s*(\\d+)/); '
+        'if (!m) return false; '
+        'return g.querySelectorAll("div.trail-cell[data-cell-idx]").length '
+        '=== Number(m[1]) * Number(m[2]) && Boolean(g.querySelector(".trail-cell-content")); })()'
+    ),
     "mini-sudoku": (
         'document.querySelectorAll("div.sudoku-cell[data-cell-idx] .sudoku-cell-content").length === 36'
     ),
+    "tango": 'document.querySelectorAll("div.lotka-cell[data-cell-idx]").length === 36',
 }
 
 
