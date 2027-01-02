@@ -747,6 +747,50 @@ class TestWebServer(unittest.TestCase):
             self.assertIn(game_id, captured["url"])
             self.assertIn(marker, captured["ready_js"])
 
+    def test_build_snapshot_skips_already_verified_entries_unless_forced(self):
+        from scripts import build_snapshot
+
+        existing = {
+            "date": "2027-01-02",
+            "generated_at": "2027-01-02T08:14:00Z",
+            "kind": "live",
+            "entries": {
+                gid: {
+                    "source": "linkedin_live",
+                    "number": build_snapshot.edition_number(gid, "2027-01-02"),
+                    "inputText": f"cached-{gid}",
+                    "result": {"game": gid, "verified": True, "elapsed_ms": 0.5},
+                }
+                for gid in server.PLAYABLE_GAME_ORDER
+                if gid != "sumbreak"
+            },
+        }
+        called = []
+
+        def fake_fetcher(game_id: str):
+            called.append(game_id)
+            return {
+                "ok": True,
+                "source": "linkedin_live",
+                "puzzle_text": f"fresh-{game_id}",
+                "result": {"game": game_id, "verified": True, "elapsed_ms": 1.2},
+            }
+
+        snap = build_snapshot.build_snapshot(
+            fetcher=fake_fetcher, date_str="2027-01-02", existing=existing
+        )
+        self.assertEqual(called, ["sumbreak"])
+        self.assertEqual(len(snap["entries"]), len(server.PLAYABLE_GAME_ORDER))
+        self.assertEqual(snap["entries"]["queens"]["inputText"], "cached-queens")
+        self.assertEqual(snap["entries"]["sumbreak"]["inputText"], "fresh-sumbreak")
+
+        called.clear()
+        forced = build_snapshot.build_snapshot(
+            fetcher=fake_fetcher, date_str="2027-01-02", existing=existing, force=True
+        )
+        self.assertEqual(called, list(server.PLAYABLE_GAME_ORDER))
+        self.assertEqual(forced["entries"]["queens"]["inputText"], "fresh-queens")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -203,13 +203,28 @@ def build_snapshot(
     date_str: Optional[str] = None,
     retries: int = 1,
     retry_delay: float = 0.0,
+    existing: Optional[Dict[str, Any]] = None,
+    force: bool = False,
 ) -> Dict[str, Any]:
-    """Build a single compact daily snapshot without crashing on individual failures."""
+    """Build a single compact daily snapshot without crashing on individual failures.
+
+    When `existing` is a same-day live snapshot and `force` is False, already-verified
+    entries are reused directly without re-fetching them from LinkedIn.
+    """
     now = datetime.now(timezone.utc)
     day = date_str or pacific_today(now)
     entries: Dict[str, Dict[str, Any]] = {}
     errors: Dict[str, Dict[str, str]] = {}
     max_attempts = 1 + max(0, retries)
+    can_reuse = (
+        not samples_only
+        and not force
+        and existing is not None
+        and existing.get("kind") == "live"
+        and existing.get("date") == day
+        and isinstance(existing.get("entries"), dict)
+    )
+    existing_entries = existing.get("entries", {}) if can_reuse and existing else {}
 
     for gid in PLAYABLE_GAME_ORDER:
         if samples_only:
@@ -219,6 +234,10 @@ def build_snapshot(
                 entries[gid] = _compact_entry("sample", result, text)
             except Exception as exc:  # noqa: BLE001
                 errors[gid] = {"status": "error", "message": str(exc)}
+            continue
+
+        if can_reuse and _is_verified_entry(existing_entries.get(gid)):
+            entries[gid] = existing_entries[gid]
             continue
 
         for attempt in range(max_attempts):
@@ -326,19 +345,48 @@ def main(argv: Optional[List[str]] = None) -> int:
         action="store_true",
         help="Exit 0 even if zero live games could be fetched (stores honest error statuses).",
     )
+    parser.add_argument(
+        "--force",
+        action="store_true",
+        help="Re-fetch all games even if already verified for the target date.",
+    )
     args = parser.parse_args(argv)
 
     if args.date and not _is_iso_date(args.date):
         parser.error("--date must be formatted as YYYY-MM-DD")
 
     data_dir = Path(args.data_dir)
+    target_date = args.date or pacific_today()
+    existing = _load_existing_snapshot(data_dir / "history" / f"{target_date}.json")
+    reused_set = set()
+    if (
+        not args.samples_only
+        and not args.force
+        and existing
+        and existing.get("kind") == "live"
+        and existing.get("date") == target_date
+        and isinstance(existing.get("entries"), dict)
+    ):
+        reused_set = {
+            gid
+            for gid in PLAYABLE_GAME_ORDER
+            if _is_verified_entry(existing["entries"].get(gid))
+        }
+        if len(reused_set) == len(PLAYABLE_GAME_ORDER):
+            print(
+                f"All {len(reused_set)}/{len(PLAYABLE_GAME_ORDER)} games already verified "
+                f"for {target_date}; skipping fetch and write."
+            )
+            return 0
+
     snapshot = build_snapshot(
         samples_only=args.samples_only,
-        date_str=args.date,
+        date_str=target_date,
         retry_delay=2.0,
+        existing=existing,
+        force=args.force,
     )
-    existing = _load_existing_snapshot(data_dir / "history" / f"{snapshot['date']}.json")
-    merged, preserved = _merge_same_day_live_entries(snapshot, existing)
+    merged, fallback_preserved = _merge_same_day_live_entries(snapshot, existing)
     if not args.samples_only and not existing:
         previous = _find_previous_live_snapshot(data_dir, merged["date"])
         if is_stale_rollover(merged, previous):
@@ -347,20 +395,28 @@ def main(argv: Optional[List[str]] = None) -> int:
                 f"still match {previous['date']}; LinkedIn has not rolled over yet. Skipping write."
             )
             return 0
-    preserved_set = set(preserved)
+    fallback_set = set(fallback_preserved)
+    kept_set = reused_set | fallback_set
+    raw_errors = snapshot.get("errors", {})
     day_path = write_snapshot_to_history(data_dir, merged)
 
     ok_count = len(merged["entries"])
     total = len(PLAYABLE_GAME_ORDER)
     size_kb = day_path.stat().st_size / 1024
-    kept_note = f", {len(preserved)} kept from earlier" if preserved else ""
+    kept_note = f", {len(kept_set)} kept from earlier" if kept_set else ""
     print(
         f"Snapshot written to {day_path} ({size_kb:.1f} KB compact, "
         f"{ok_count}/{total} solved{kept_note}, date={merged['date']})"
     )
     for gid in PLAYABLE_GAME_ORDER:
-        if gid in preserved_set:
-            print(f"  KEPT {gid}: carried forward earlier verified snapshot")
+        if gid in reused_set:
+            print(f"  KEPT {gid}: already verified today, skipped re-fetch")
+        elif gid in fallback_set:
+            err = raw_errors.get(gid, {})
+            print(
+                f"  KEPT {gid}: carried forward after fetch failure "
+                f"([{err.get('status')}] {err.get('message')})"
+            )
         elif gid in merged["entries"]:
             ms = merged["entries"][gid]["result"].get("elapsed_ms")
             print(f"  OK   {gid}: solved in {ms} ms")
