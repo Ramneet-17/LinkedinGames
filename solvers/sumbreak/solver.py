@@ -8,11 +8,12 @@ Rules:
   no sliding/gravity):
   - Drag a number tile `a` onto an orthogonally adjacent equal number tile `a`:
     target becomes `a + a`, source becomes empty.
-  - Drag a number tile `n` onto an orthogonally adjacent operator tile:
+  - Drag a number tile `n` onto an orthogonally adjacent operator tile, or an operator
+    tile onto an orthogonally adjacent number tile:
     - `+k`: target becomes `n + k`, source becomes empty.
     - `xk` / `×k` / `*k`: target becomes `n * k`, source becomes empty.
     - `-k`: target becomes `n - k`, source becomes empty.
-    Operator tiles cannot initiate a move.
+    Operator tiles cannot be merged onto other operator tiles.
 - Empty spaces remain empty.
 - Goal: reduce the board by merging until only 1 numbered tile remains, maximizing
   its final value (or reaching a specified target value).
@@ -183,23 +184,27 @@ def format_cell(cell: Cell) -> str:
 
 def apply_move(src: Cell, tgt: Cell) -> Optional[int]:
     """Return resulting target value for dragging `src` onto `tgt`, or None if illegal."""
-    if not _is_number_tile(src):
-        return None
-    assert isinstance(src, int)
-
-    if _is_number_tile(tgt):
-        assert isinstance(tgt, int)
+    if _is_number_tile(src) and _is_number_tile(tgt):
+        assert isinstance(src, int) and isinstance(tgt, int)
         return src + tgt if src == tgt else None
 
-    if isinstance(tgt, tuple):
+    if _is_number_tile(src) and isinstance(tgt, tuple):
+        assert isinstance(src, int)
         op, k = tgt
-        if op == "+":
-            return src + k
-        if op == "*":
-            return src * k
-        if op == "-":
-            return src - k
+        num = src
+    elif isinstance(src, tuple) and _is_number_tile(tgt):
+        assert isinstance(tgt, int)
+        op, k = src
+        num = tgt
+    else:
+        return None
 
+    if op == "+":
+        return num + k
+    if op == "*":
+        return num * k
+    if op == "-":
+        return num - k
     return None
 
 
@@ -300,8 +305,6 @@ def _iter_moves(
         bits ^= lsb
         src_idx = lsb.bit_length() - 1
         src = state[src_idx]
-        if not _is_number_tile(src):
-            continue
         for tgt_idx in neighbors[src_idx]:
             tgt = state[tgt_idx]
             if tgt is None:
@@ -433,7 +436,9 @@ def _solve_target(
             next_occ = occ ^ (1 << src_idx)
             if not _is_connected(next_occ, adj_masks):
                 continue
-            next_ops = ops - (1 if isinstance(state[tgt_idx], tuple) else 0)
+            next_ops = ops - (
+                1 if isinstance(state[src_idx], tuple) or isinstance(state[tgt_idx], tuple) else 0
+            )
             path.append(_idx_to_move(src_idx, tgt_idx, cols))
             if dfs(next_state, next_occ, count - 1, next_ops):
                 found = True
@@ -484,7 +489,9 @@ def _solve_maximize(
             next_occ = occ ^ (1 << src_idx)
             if not _is_connected(next_occ, adj_masks):
                 continue
-            next_ops = ops - (1 if isinstance(state[tgt_idx], tuple) else 0)
+            next_ops = ops - (
+                1 if isinstance(state[src_idx], tuple) or isinstance(state[tgt_idx], tuple) else 0
+            )
             cand = best_value(next_state, next_occ, count - 1, next_ops)
             if cand is not None and (best is None or cand > best):
                 best = cand
